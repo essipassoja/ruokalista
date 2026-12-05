@@ -48,7 +48,7 @@
 
   // ---------------- ingredient picker ----------------
   function picker(row, onPicked) {
-    const input = h("input", { type: "text", class: "pick", value: ingName(ING.get(row.ingredient_id)),
+    const input = h("input", { type: "text", class: "pick", value: ingName(ING.get(row.ingredient_id)) || row.search || "",
       placeholder: L.both("choose_ingredient"), "aria-autocomplete": "list", role: "combobox", "aria-expanded": "false" });
     const list = h("ul", { class: "picklist", role: "listbox", hidden: true });
     let options = [], at = 0;
@@ -251,7 +251,27 @@
     if (!recipeId) $("name_fi").focus();
   }
 
+  // ---------------- import from a web address ----------------
+  async function importUrl() {
+    const url = prompt(L.both("import_url_q"), "https://");
+    if (!url || url === "https://") return;
+    $("importBtn").disabled = true;
+    try {
+      const d = await api.post("/api/recipes/import", { url });
+      rec = { ...rec, ...d };
+      items = d.items.map((it) => ({ ...it }));
+      steps = d.steps.length ? d.steps.map((s) => ({ ...s })) : [{}];
+      touch();
+      fill();
+      redrawAll();
+      toast(L.both(d.unmatched ? "import_check" : "import_done"));
+    } catch (e) { showError(e.message); }
+    finally { $("importBtn").disabled = false; }
+  }
+
   document.addEventListener("DOMContentLoaded", () => {
+    $("importRow").hidden = !!recipeId;
+    $("importBtn").onclick = importUrl;
     $("form").addEventListener("submit", save);
     $("form").addEventListener("input", touch);
     // Enter in a one-line box shouldn't save the whole recipe half-written

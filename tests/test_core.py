@@ -561,6 +561,39 @@ class HolidayFoodTest(PlannerTest):
         self.assertEqual(self.store.recipe(cake)["holidays"], {})
 
 
+class WebImportTest(unittest.TestCase):
+    PAGE = """<html lang="fi"><head><script type="application/ld+json">
+    {"@context": "https://schema.org", "@graph": [{"@type": "WebPage"}, {"@type": ["Recipe"], "name": "Broileripata &amp; riisi",
+     "description": "<p>Helppo arkiruoka</p>", "recipeYield": ["4 annosta"], "prepTime": "PT15M", "cookTime": "PT1H",
+     "image": "https://example.com/kuva.jpg",
+     "recipeIngredient": ["400 g broilerin rintafileetä", "1 sipuli", "1½ dl kuohukermaa", "2 x 400 g tomaattimurskaa", "suolaa", "1 tl kurkumaa"],
+     "recipeInstructions": [{"@type": "HowToStep", "text": "Pilko sipuli."}, {"@type": "HowToStep", "text": "Paista ja hauduta."}]}]}
+    </script></head><body></body></html>"""
+
+    def test_draft(self):
+        from app.webimport import draft
+        s = new_store()
+        self.addCleanup(s.db.close)
+        d = draft(self.PAGE, "https://example.com/pata", s.ingredients())
+        self.assertEqual((d["name_fi"], d["name_en"], d["desc_fi"], d["lang"]), ("Broileripata & riisi", "", "Helppo arkiruoka", "fi"))
+        self.assertEqual((d["portions"], d["prep_min"], d["cook_min"], d["source_url"]), (4, 15, 60, "https://example.com/pata"))
+        self.assertNotIn("image", json.dumps(d))                                   # never a picture
+        lines = [(i["amount"], i["unit"], i["ingredient_id"] and s.ingredient(i["ingredient_id"])["name_fi"]) for i in d["items"]]
+        self.assertEqual(lines[:5], [(400, "g", "Kanan rintafilee"), (1, "", "Sipuli"), (1.5, "dl", "Kuohukerma"),
+                                     (800, "g", "Tomaattimurska"), (None, "", "Suola")])
+        self.assertIsNone(d["items"][5]["ingredient_id"])                          # turmeric isn't in the dictionary
+        self.assertEqual((d["unmatched"], d["items"][5]["search"]), (1, "kurkumaa"))
+        self.assertEqual([x["text_fi"] for x in d["steps"]], ["Pilko sipuli.", "Paista ja hauduta."])
+        with self.assertRaisesRegex(ValueError, "No recipe"):
+            draft("<html><body>Ei reseptiä</body></html>", "https://example.com", [])
+
+    def test_never_the_home_network(self):
+        from app.webimport import fetch
+        for url in ("http://127.0.0.1:8081/", "http://192.168.1.10/", "file:///etc/passwd", "http://localhost/"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                fetch(url)
+
+
 class AddUpTest(unittest.TestCase):
     def test_units(self):
         from app.groceries import add_up

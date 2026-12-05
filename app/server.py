@@ -19,6 +19,7 @@ from .photos import Photos
 from .planner import Planner
 from .settings import Settings
 from .store import Store
+from .webimport import import_recipe
 
 STATIC = Path(__file__).parent / "static"
 # the service worker and manifest are served from the root so they control the whole app
@@ -89,6 +90,12 @@ class App:
 
     def photo_delete(self, _q, body):
         return self.photos.delete(body.get("id"))
+
+    def import_recipe(self, _q, body):
+        url = body.get("url")
+        if not isinstance(url, str) or not url.strip():
+            raise ValueError("Anna osoite / Give the address")
+        return import_recipe(url, self.store.ingredients())
 
     def favourite(self, _q, body):
         return self.store.set_favourite(body.get("id"), body.get("favourite"))
@@ -220,7 +227,7 @@ class App:
     POST_ROUTES = {
         "/api/ingredients/save": "save_ingredient", "/api/ingredients/delete": "delete_ingredient",
         "/api/recipes/save": "save_recipe", "/api/recipes/delete": "delete_recipe",
-        "/api/recipes/favourite": "favourite", "/api/settings/save": "save_settings",
+        "/api/recipes/favourite": "favourite", "/api/recipes/import": "import_recipe", "/api/settings/save": "save_settings",
         "/api/plan/create": "plan_create", "/api/plan/delete": "plan_delete", "/api/plan/suggest": "plan_suggest",
         "/api/plan/people": "plan_people", "/api/plan/status": "plan_status", "/api/plan/day": "plan_day",
         "/api/plan/session/save": "session_save", "/api/plan/session/delete": "session_delete",

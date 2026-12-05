@@ -66,7 +66,14 @@ gets learned along the way. The full plan is in [PLAN.md](PLAN.md).
 - **Package sizes**: an ingredient can have a package size in the unit it's bought in (chicken 400 g, eggs 6 kpl);
   the grocery list then says "2 × 400 g" with what the recipes need beside it.
 
-Coming next: import from a web address. See [PLAN.md](PLAN.md) § 12.
+- **Import from a web address** (new recipe → 🌐): reads the recipe data (schema.org/Recipe) that most recipe sites
+  include: name, description, portions, times, ingredient lines split into amount and unit and matched to the
+  ingredient list where possible, and steps, in the page's language. The other language is filled in by hand, and
+  ingredients that weren't found are chosen from the list. No pictures. Pages that don't include recipe data
+  (e.g. Martat's) can't be imported. The Pi only fetches public pages, never addresses in the home network.
+
+Everything in [PLAN.md](PLAN.md) § 12 is built. Showing today's menu on sahkovahti's front page needs a small change
+in sahkovahti, reading `/api/today`. See [PLAN.md](PLAN.md) § 12.
 
 It runs with **only Python 3.11+, no packages to install** (on **Windows** also run `pip install tzdata`).
 
@@ -135,7 +142,8 @@ All JSON. Changes are `POST` with `Content-Type: application/json`.
 | `GET /api/recipe?id=N` | one recipe with ingredients and steps |
 | `POST /api/recipes/save` | add (no `id`) or replace a recipe |
 | `POST /api/recipes/favourite` | `{"id": N, "favourite": true}` |
-| `POST /api/recipes/delete` | `{"id": N}` |
+| `POST /api/recipes/delete` | `{"id": N}`; its photos are deleted too |
+| `POST /api/recipes/import` | `{"url"}`: a draft recipe from a web page, not saved |
 | `GET /api/ingredients` | the ingredient dictionary, with how many recipes use each |
 | `POST /api/ingredients/save` | add or change an ingredient |
 | `POST /api/ingredients/delete` | `{"id": N}`; refused while a recipe uses it |
@@ -185,6 +193,7 @@ app/
   planner.py       the weekly menu: who eats, cooking sessions and leftovers, the rules, suggesting
   groceries.py     the grocery list: adding amounts up, units, regular and own items, ticks
   photos.py        our own photos, as files next to the database
+  webimport.py     a recipe from a web address (schema.org/Recipe)
   holidays.py      Finnish public holidays and holiday food dates for any year
   holiday_food.py  holidays with their own food: built-in and our own, holiday meals
   ical.py          calendars from iCal addresses (copied from sahkovahti)

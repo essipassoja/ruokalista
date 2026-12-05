@@ -346,6 +346,12 @@ const T = {
   pack_size: ["Pakkauskoko", "Package size"],
   pack_size_hint: ["Ostoyksikössä, esim. 400 (g) tai 6 (kpl). Ostoslista pyöristää ylös kokonaisiin pakkauksiin.",
     "In the unit it's bought in, e.g. 400 (g) or 6 (pcs). The grocery list rounds up to whole packages."],
+  // import from a web address
+  import_url: ["Tuo verkko-osoitteesta", "Import from a web address"],
+  import_hint: ["Lukee reseptin sivulta (esim. Valio, K-Ruoka, Kotikokki). Kuvia ei tuoda.", "Reads the recipe from the page (e.g. Valio, K-Ruoka, Kotikokki). No pictures are imported."],
+  import_url_q: ["Reseptin verkko-osoite", "The recipe's web address"],
+  import_done: ["Tuotu. Täydennä toinen kieli ja tarkista.", "Imported. Fill in the other language and check it."],
+  import_check: ["Tuotu. Valitse ainesosat, joita ei löytynyt luettelosta, ja täydennä toinen kieli.", "Imported. Choose the ingredients that weren't found in the list, and fill in the other language."],
   open_list: ["Avaa ostoslista", "Open the grocery list"],
 };
 

@@ -52,3 +52,4 @@
 .hol-row:not(.on) > .bi { color: var(--text-2); }
 .hol-row.on > .bi { font-weight: 650; }
 .hol-row .seg button { min-height: 34px; padding: 2px 10px; font-size: 14px; }
+.import-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }

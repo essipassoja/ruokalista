@@ -3,7 +3,7 @@
 A bilingual (Finnish / English) recipe book, weekly menu planner and grocery list for our family.
 Both languages are shown side by side everywhere, so the Finnish gets learned along the way.
 
-Status: planning, agreed 2026-12-05. Nothing built yet.
+Status: agreed 2026-12-05; steps 1–7 of § 12 built. Only sahkovahti's side of "today's menu" is left.
 
 ---
 
@@ -350,6 +350,10 @@ What we've cooked before comes from confirmed plans.
    meals while it keeps. When fresh food cooked ahead doesn't fit the shopping windows, the extra run moves to a day
    that fits them all.*
 7. **Extras**: today's menu on sahkovahti, history and favourites, own photos, rounding to package sizes, import from web address.
+   *Done here: the Today page (`/`) and `/api/today`, open to other apps' pages on the home network; showing it on
+   sahkovahti's front page is a change in sahkovahti. History comes from confirmed weeks. A package size is one number
+   per ingredient, in the unit it's bought in. The web import reads JSON-LD; sites without recipe data can't be
+   imported, and it never fetches addresses in the home network.*
 
 Tests with `python3 -m unittest discover -s tests`, like sahkovahti: public holiday dates, day types, portion
 scaling and unit conversion, adding up grocery items, and the planner's rules (perishable window, lunch coverage,
