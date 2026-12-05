@@ -130,3 +130,55 @@ def seed_ingredients(db: DB):
     with db.tx() as c:
         c.executemany("INSERT INTO ingredients(name_fi, name_en, section, buy_unit, perishable, pantry) "
                       "VALUES(?,?,?,?,?,?)", [(fi, en, s, u, int(p), int(pa)) for fi, en, s, u, p, pa in INGREDIENTS])
+
+
+def load_seed_recipes(db: DB, store, path) -> int:
+    """Add recipes from the bulk-import file (data/seed_recipes.json), if there is one.
+
+    The file holds {"ingredients": [[fi, en, section, unit, perishable, pantry], ...],
+    "recipes": [{...recipe fields..., "items": [{"ingredient": "Finnish name", ...}], "steps": [...]}]}.
+    Ingredients are matched by their Finnish name and added when missing. A recipe is added once:
+    its name is remembered, so one deleted in the app does not come back on the next start.
+    Returns how many recipes were added.
+    """
+    import json
+    from pathlib import Path
+
+    from .store import fold
+
+    path = Path(path)
+    if not path.exists():
+        return 0
+    data = json.loads(path.read_text(encoding="utf-8"))
+    loaded = set(json.loads(db.get_meta("seed_recipes_loaded") or "[]"))
+    todo = [r for r in data.get("recipes", []) if fold(r["name_fi"]) not in loaded]
+    if not todo:
+        return 0
+
+    ids = {fold(i["name_fi"]): i["id"] for i in db.query("SELECT id, name_fi FROM ingredients")}
+    new = {fold(row[0]): row for row in data.get("ingredients", [])}
+    existing = {fold(r["name_fi"]) for r in db.query("SELECT name_fi FROM recipes")}
+    added = 0
+    for rec in todo:
+        key = fold(rec["name_fi"])
+        if key not in existing:
+            items = []
+            for it in rec.get("items", []):
+                it = dict(it)
+                name = it.pop("ingredient", None)
+                if name is not None:
+                    k = fold(name)
+                    if k not in ids:
+                        if k not in new:
+                            raise ValueError(f"{rec['name_fi']}: unknown ingredient {name!r}")
+                        fi, en, section, unit, perishable, pantry = new[k]
+                        ids[k] = store.save_ingredient({"name_fi": fi, "name_en": en, "section": section,
+                                                        "buy_unit": unit, "perishable": perishable,
+                                                        "pantry": pantry})["id"]
+                    it["ingredient_id"] = ids[k]
+                items.append(it)
+            store.save_recipe({**rec, "items": items})
+            added += 1
+        loaded.add(key)
+    db.set_meta("seed_recipes_loaded", json.dumps(sorted(loaded), ensure_ascii=False))
+    return added

@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT))
 
 from app.config import Config  # noqa: E402
 from app.db import DB, MIGRATIONS  # noqa: E402
-from app.seed import INGREDIENTS, seed_ingredients  # noqa: E402
+from app.seed import INGREDIENTS, load_seed_recipes, seed_ingredients  # noqa: E402
 from app.server import App, make_server, page_for  # noqa: E402
 from app.settings import Settings  # noqa: E402
 from app.store import Store, fold  # noqa: E402
@@ -46,6 +46,31 @@ class SeedTest(unittest.TestCase):
         for name_fi, name_en, section, unit, *_ in INGREDIENTS:
             self.assertIn(section, sections, name_fi)
             self.assertIn(unit, units, name_fi)
+
+
+class SeedRecipesTest(unittest.TestCase):
+    def test_load_once(self):
+        import tempfile
+        s = new_store()
+        self.addCleanup(s.db.close)
+        data = {"ingredients": [["Raparperi", "Rhubarb", "produce", "kg", True, False]],
+                "recipes": [{"name_fi": "Raparperipiirakka", "name_en": "Rhubarb pie", "category": "baked",
+                             "portions": 8, "keeps_days": 0,
+                             "items": [{"heading": True, "note_fi": "Täyte", "note_en": "Filling"},
+                                       {"ingredient": "Raparperi", "amount": 500, "unit": "g"},
+                                       {"ingredient": "sokeri", "amount": 2, "unit": "dl"}],
+                             "steps": [{"text_fi": "Paista.", "text_en": "Bake."}]}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "seed_recipes.json"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            self.assertEqual(load_seed_recipes(s.db, s, path), 1)
+            self.assertEqual(load_seed_recipes(s.db, s, path), 0)          # not twice
+            rec = s.recipe(s.recipes()[0]["id"])
+            self.assertEqual([i["name_fi"] for i in rec["items"] if not i["heading"]], ["Raparperi", "Sokeri"])
+            self.assertTrue(rec["perishable"])                              # the new ingredient spoils easily
+            s.delete_recipe(rec["id"])
+            self.assertEqual(load_seed_recipes(s.db, s, path), 0)          # a deleted one stays deleted
+            self.assertEqual(load_seed_recipes(s.db, s, Path(tmp) / "missing.json"), 0)
 
 
 class DBTest(unittest.TestCase):

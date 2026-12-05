@@ -22,7 +22,7 @@ gets learned along the way. The full plan is in [PLAN.md](PLAN.md).
   holiday periods, Google Calendar days off, store section order, and the main language for new devices.
   A preview shows the coming four weeks as weekday or weekend days, and why.
 
-Coming next, in this order: bulk import of our recipes, the weekly planner, the grocery list, holiday food.
+Coming next, in this order: the weekly planner, the grocery list, holiday food.
 See [PLAN.md](PLAN.md) § 12.
 
 It runs with **only Python 3.11+, no packages to install** (on **Windows** also run `pip install tzdata`).
@@ -63,6 +63,18 @@ out of the address. Never open the port to the internet: the app has no password
 
 **Install it like an app:** open the https address, then iPhone/iPad: Share → *Add to Home Screen*;
 Android: ⋮ → *Add to Home screen*. Recipes you have opened can then be read without a connection.
+
+## Our recipes (bulk import)
+
+Our own recipes are in `data/seed_recipes.json`, which is not in git because it holds recipes copied
+from other people's websites. When the app starts and finds that file next to the database, it adds the
+recipes that aren't there yet, and any ingredients they need. Each recipe is added only once, so one deleted in
+the app doesn't come back. To get them onto the Pi:
+
+```bash
+scp data/seed_recipes.json pi@raspberrypi:ruokalista/data/
+ssh pi@raspberrypi sudo systemctl restart ruokalista
+```
 
 ## Backups
 

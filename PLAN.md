@@ -335,7 +335,7 @@ What we've cooked before comes from confirmed plans.
 
 1. **Basics**: project layout as in sahkovahti, database, ingredient dictionary, recipes (add, edit, browse),
    cooking view, both languages. Running on the Pi with `tailscale serve`.
-2. **Bulk import** of our screenshots and links.
+2. **Bulk import** of our screenshots and links. *Done: 53 recipes in `data/seed_recipes.json`.*
 3. **Settings and calendar**: members, lunch days, holidays and periods, Google Calendar, summer/winter mode.
    *Done together with step 1; regular items and holiday food settings come with their own steps.*
 4. **Planner**: sessions, leftovers and lunches, rules, suggesting, editing, baking, guests, confirming.

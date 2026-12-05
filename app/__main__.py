@@ -5,10 +5,11 @@ import argparse
 import logging
 import signal
 import sys
+from pathlib import Path
 
 from . import config
 from .db import DB
-from .seed import seed_ingredients
+from .seed import load_seed_recipes, seed_ingredients
 from .server import App, make_server
 from .settings import Settings
 from .store import Store
@@ -27,7 +28,12 @@ def main():
     if db.created:
         seed_ingredients(db)
         logging.info("new database at %s, starter ingredients added", cfg.db_path)
-    httpd = make_server(App(cfg, Store(db), Settings(db, cfg.tz)))
+    store = Store(db)
+    # recipes from the one-time bulk import, if its file is next to the database
+    added = load_seed_recipes(db, store, Path(cfg.db_path).parent / "seed_recipes.json")
+    if added:
+        logging.info("%d recipes added from seed_recipes.json", added)
+    httpd = make_server(App(cfg, store, Settings(db, cfg.tz)))
     # systemd stops the service with SIGTERM: exit cleanly so the database is closed properly
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     logging.info("ruokalista on http://%s:%d", cfg.host, cfg.port)
