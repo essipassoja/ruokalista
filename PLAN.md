@@ -1,0 +1,343 @@
+# Ruokalista — plan
+
+A bilingual (Finnish / English) recipe book, weekly menu planner and grocery list for our family.
+Both languages are shown side by side everywhere, so the Finnish gets learned along the way.
+
+Status: planning, agreed 2026-12-05. Nothing built yet.
+
+---
+
+## 1. Setup
+
+Same as [sahkovahti](https://github.com/essipassoja/sahkovahti):
+
+- Python 3.11+ standard library only, SQLite in `data/ruokalista.db`, defaults in `config.toml`
+- Static HTML/CSS/JS, no external libraries, no build step; installable on the home screen and readable offline
+- Runs on the Raspberry Pi as a systemd service (`ruokalista.service`) on **port 8081** (sahkovahti has 8080)
+- Away from home through **Tailscale**; no password, like sahkovahti, so the port is never opened to the internet
+- **HTTPS with `tailscale serve`** from the start: keeping the screen on while cooking (Wake Lock) and
+  full "install app" only work over HTTPS
+- One shared database for both of us; no accounts. Kids can be added later.
+- `app/ical.py` is copied from sahkovahti for reading Google Calendar
+- Light on CPU, memory and SD card writes, so both apps fit on the same Pi
+
+## 2. Two languages
+
+- Every text that has meaning, such as recipe names, steps, ingredients, tags, the menu and the grocery list, is stored in both languages.
+- Display: the **main language** in normal text, the **other language** smaller and lighter underneath
+  (**Maito** / *Milk*). A toggle in the header swaps which one is the main language.
+- The main language is chosen **per device** (stored in the browser), so each phone can have its own.
+- The app's own buttons and labels come from a small table of Finnish and English text, shown the same two-language way.
+- Ingredients are translated **once**, in the ingredient dictionary. Recipes and grocery lists use the dictionary,
+  so grocery lists are always in both languages without extra work.
+
+## 3. Recipes
+
+### Recipe
+| Field | Notes |
+|---|---|
+| Name, description (FI + EN) | |
+| Category | **Food**, **Breakfast** or **Baked goods** |
+| Day type (food only) | **Weekday**, **Weekend** or **Either** |
+| Season (food only) | **Summer**, **Winter** or **Any** |
+| Portions | how many adult portions the recipe as written makes |
+| Keeps for (days) | how long leftovers can be eaten |
+| Reheats well | can it be lunch the next day (lunch is always leftovers, see 5) |
+| Not for kids | strong spices etc.; the toddler gets Piltti baby food instead (see 5) |
+| Main ingredient | chicken / beef / pork / fish / vegetarian / …, used to vary the week |
+| Holiday | optional: one or more holidays it belongs to (Joulu / Christmas, Pääsiäinen / Easter, …), and **always** or **sometimes** for each, see 6 |
+| Prep + cooking time, favourite, notes, source URL | |
+| Photos | only our own, see "Photos" below |
+| Ingredients | ingredient from the dictionary + amount + unit + optional note ("finely chopped") |
+| Steps | numbered, FI + EN |
+
+**Perishable** is not set by hand on the recipe: a recipe is perishable when any of its ingredients is.
+
+### Ingredient dictionary
+Name FI + EN, store section, unit we buy it in, **spoils easily** (yes/no),
+**pantry staple** (salt, oil, flour… hidden from the grocery list unless asked for).
+
+Units: g, kg, dl, l, rkl (tablespoon), tl (teaspoon), kpl (pieces), pkt (packet), prk (tub). Units of the same kind are
+converted when amounts are added together (g ↔ kg, dl ↔ l, tl/rkl ↔ dl); different kinds are listed separately.
+
+### Cooking view
+Large text, screen kept on, amounts scaled to the cooking session it was opened from, one step at a time or
+the whole recipe, tick off ingredients and steps, timers taken from steps ("simmer 20 min" → start timer),
+and a **camera button** for taking a photo of the food (see below).
+
+### Photos
+- **Only our own photos.** The app never fetches or copies pictures from websites: not in the bulk import, not in
+  import from a web address, not anywhere else.
+- Taken with the phone's camera from the cooking view (or chosen from the phone's photos) and saved to that recipe,
+  with the date it was cooked.
+- A recipe can have several photos; one is chosen as the **cover**, shown in the recipe list and the planner. Recipes
+  without a photo show a plain placeholder.
+- The phone makes the photo smaller before sending it (about 1600 px, JPEG), so each is a few hundred kB and the
+  Pi's SD card isn't filled up.
+- Stored as files in `data/photos/`, next to the database; out of git, and included when backing up `data/`.
+- Photos can be deleted, and a deleted photo is removed from the Pi as well.
+
+## 4. Calendar: weekday or weekend
+
+Every day is a **weekday** or a **weekend** day. That decides which recipes fit and who is home for lunch.
+Friday is a weekday. The day type comes from, in order of priority:
+
+1. **A change made by hand** on that day in the planner
+2. **Holiday periods** in settings (e.g. "Joululoma / Christmas holiday 20.12.–6.1."): every day in them is a weekend day
+3. **Google Calendar** (optional): secret iCal address, as in sahkovahti. All-day events whose title contains
+   a chosen word (default *loma*, *vapaa*, *holiday*) make those days weekend days
+4. **Finnish public holidays**, worked out in the app (Easter by calculation, Midsummer as the Saturday
+   between 20 and 26 June, All Saints' Day as the Saturday between 31 Oct and 6 Nov): uudenvuodenpäivä, loppiainen,
+   pitkäperjantai, pääsiäispäivä, 2. pääsiäispäivä, vappu, helatorstai, juhannusaatto, juhannuspäivä,
+   pyhäinpäivä, itsenäisyyspäivä, jouluaatto, joulupäivä, tapaninpäivä. Each can be switched off.
+5. Otherwise Saturday and Sunday are weekend days
+
+A Google Calendar address can be read by anyone who has it, so it is kept only in the database and never shown or logged,
+like in sahkovahti.
+
+## 5. The week, meals and portions
+
+### Planning period
+- We plan and shop on **Saturday**. The shop covers meals from **Saturday dinner** up to and including the next
+  **Saturday lunch**.
+- Setting: **shopping day** Saturday or Friday. If we shop on Friday, the period starts at **Saturday lunch**.
+- Saturday lunch at the start of a Saturday-shop period is leftovers from the previous period's plan.
+
+### Meal slots
+Each day has **lunch** and **dinner**. A **breakfast** slot can be added to any day for a special breakfast
+(see "Special breakfasts" in 6); ordinary breakfasts aren't planned, their food comes from regular items (see 7).
+Everyone at home eats breakfast, the toddler too. Each family member has a portion size and **usual days they eat
+lunch at home**. These are only the starting point; each week's actual days are asked when planning starts (see 6):
+
+| Member | Lunch at home |
+|---|---|
+| Me | days I work from home (most weekdays) + weekend days |
+| Partner | every day (parental leave) |
+| Toddler | every day (until daycare starts) |
+
+Portion size comes from age (birth year in settings), default weights, all changeable:
+
+| Age | Weight |
+|---|---|
+| adult | 1.0 |
+| 13–17 | 1.0 |
+| 7–12 | 0.7 |
+| 3–6 | 0.5 |
+| 1–2 | 0.3 |
+
+### Cooking sessions
+A week's plan is a set of **cooking sessions**: one recipe, cooked on one day, covering one or more meal
+slots. The first is that day's dinner; the rest are leftovers.
+
+> Mon dinner: *Lihakeitto / Meat soup*, which also covers Tue lunch and Wed lunch
+
+The amount to cook = the sum of the portions of everyone eating in every slot it covers, compared with the recipe's
+portions. Ingredient amounts are scaled by that. The plan shows it as "cook ×1.5".
+
+### Lunch is always leftovers
+- Each lunch is covered by an earlier session whose recipe **reheats well** and whose leftovers are still within
+  **keeps for** days.
+- The planner picks such recipes often enough and makes the batch big enough.
+- If a lunch can't be covered (e.g. after a grill dinner that doesn't reheat), the planner shows a warning on that
+  lunch with choices: make more of an earlier dish, or swap a dinner.
+
+### Guests
+Any meal slot can have **+ guests** (adults and kids), e.g. family for Christmas dinner. They count in the amounts
+like family members.
+
+### Not for kids
+- Allowed, but at most **1 per planning period** (setting).
+- In those sessions the toddler's portion is left out of the amounts. One **Piltti** jar per toddler meal
+  is added to the grocery list (can be switched off).
+
+## 6. Weekly planner
+
+### Starting a plan: who is home this week
+Planning starts with one short question before any suggestion:
+**"Which days are you home for lunch? / Minä päivinä olet kotona lounaalla?"**
+
+- A row of the period's days for each family member, with tick boxes. They are already ticked from the usual
+  lunch days in settings, so a normal week is one tap on **Next**.
+- My row comes first, since it changes most from week to week (office days). The others are folded under
+  "Others / Muut" unless their week differs from usual.
+- Weekend days and holidays are ticked for everyone.
+- Optional on the same screen: **away for dinner** (someone eats elsewhere that evening) and **guests**, so the amounts
+  are right from the start.
+- Later, if Google Calendar is set up: events with a chosen word (e.g. *toimisto*, *office*) untick that day by themselves.
+- The answers are saved with the plan. Changing them later updates which lunches need leftovers, the amounts and the
+  grocery list.
+
+### Rules it never breaks
+1. Only recipes for the current **summer / winter mode** (or *Any*). The mode is a switch changed by hand (the start of
+   BBQ season depends on the weather), shown on the planner and in settings.
+2. Weekday-type recipes on weekday days, weekend-type recipes on weekend days, *Either* anywhere.
+3. A perishable session is cooked **at most N days after the shopping trip** its ingredients come from
+   (setting, default 2: with a Saturday shop that is Sat, Sun, Mon).
+4. Baked goods and breakfasts are never picked automatically (holiday baking and holiday breakfasts are the
+   exceptions, see below).
+5. A recipe with a holiday label is only suggested during that holiday (it can still be added by hand at any time).
+
+### Preferences it weighs
+- Not cooked in the last N weeks (default 3), using what we have cooked before
+- Favourites a bit more often
+- Different main ingredients one after another
+- Few perishable sessions and few extra shopping trips
+- Not-for-kids limit (see 5)
+
+### Extra grocery run
+- When a perishable session falls outside the main shop's window (typically weekend food in a holiday period, or a
+  weekend dinner at the end of a Friday-shop period), its perishable ingredients go on an **extra run** list.
+- The extra run's default day is Wednesday or Thursday (setting); the planner may suggest another day when that's
+  the only way the rule fits.
+- The planner shows it plainly: "Extra run Thu: salmon, dill / Lisäkauppareissu: lohi, tilli".
+
+### Holiday food
+Holidays the app knows (dates worked out each year, all changeable in settings):
+
+| Holiday | Days |
+|---|---|
+| Joulu / Christmas | 24.–26.12. |
+| Uusivuosi / New Year | 1.1. |
+| Pääsiäinen / Easter | Good Friday – Easter Monday |
+| Vappu / May Day | 1.5. |
+| Juhannus / Midsummer | Midsummer Eve – Midsummer Day |
+| Itsenäisyyspäivä / Independence Day | 6.12. |
+
+You can add your own holidays with a date or date range (e.g. birthdays, name days, *Laskiainen* / Shrove Tuesday).
+
+When a planning period contains a holiday:
+- **Holiday meals** are the main meals of the holiday (e.g. Christmas Eve breakfast and dinner); which meals count is
+  a setting per holiday, and a holiday breakfast adds the breakfast slot by itself.
+  A holiday meal can hold **several dishes** (ham, casseroles, rosolli…): all of that holiday's **always** recipes are
+  added, and **sometimes** recipes are offered as tick boxes.
+- Holiday recipes skip the summer/winter and weekday/weekend rules.
+- Leftovers work as usual: the casseroles cover the next days' lunches and dinners.
+- A dish can be **cooked before** the day it is eaten (casseroles two days early, ham overnight). The cooking day and the
+  shopping window follow the cooking day.
+- Holiday **baking** (joulutortut, munkit, mämmi…) is offered as "Add holiday baking?" with tick boxes, never added on
+  its own.
+- Recipes can have an **order or buy ahead** note (e.g. "order the ham 2 weeks before"). The app shows it in the planner
+  that many days before the holiday.
+
+### Special breakfasts
+For breakfasts that need their own shopping, e.g. **Riisipuuro / Rice porridge** on Christmas morning, or pancakes
+on a Sunday.
+- Breakfast recipes are their own category, with the same fields as food (portions, holiday label, keeps for…).
+- **+ Add breakfast** in the planner on any day: choose a breakfast recipe; amounts are scaled for everyone at home.
+- With a holiday label marked **always** (e.g. rice porridge for Christmas), the planner adds it to the holiday
+  breakfast by itself.
+- Its ingredients go onto the grocery list like any other recipe's. Special ingredients are their own dictionary
+  items (e.g. **Täysmaito / Whole milk** or **Puuroriisi / Porridge rice**), so they show as their own line and don't
+  disappear into the everyday milk from regular items.
+- Leftovers work as usual: leftover porridge can cover the next day's breakfast, or be made into something else
+  (*riisipiirakka*) as its own recipe.
+
+### Editing the suggestion
+- Swap one session for a new suggestion, or choose a recipe ourselves (search, filtered to what fits)
+- **Lock** sessions we like and suggest the rest again
+- Move a session to another day; change which slots it covers (one or more days of leftovers)
+- Change a day's type
+- **+ Add baking**: on a chosen day or "sometime this week"
+- **+ Add breakfast**: on a chosen day
+- Breaking a rule shows a warning but is allowed
+- **Confirm week**, which creates the grocery list
+
+## 7. Grocery list
+
+- Made from the confirmed plan: scaled amounts added up per ingredient, converted to the unit we buy in
+- Two lists: **Main shop** and **Extra run** (with its day), when there is one
+- Grouped by store section, in the order sections come in our store (**Prisma Kempele**). There is a default order, then
+  we set our own once by dragging while walking through the store.
+- Pantry staples hidden, or shown as a "check you have these" list
+- Add our own items (e.g. toilet paper) with a search box that finds them in **both languages** (see below)
+- Both of us can tick items off at the same time; the open list refreshes every few seconds
+- Changes after confirming (swapping a dish) update the list but keep ticks on items still needed
+
+### Search in both languages
+The same search is used everywhere: adding items to the grocery list, regular items, ingredients in a recipe, and
+the recipe list.
+- Typing searches the Finnish and the English names at the same time: *milk* and *maito* both find **Maito** / *Milk*.
+- Matches anywhere in the word, so Finnish compound words are found: *maito* finds *kevytmaito*, *kerma* finds *kuohukerma*.
+- No need for ä and ö: *pahkina* finds *pähkinä*, for typing on an English keyboard.
+- Upper and lower case don't matter.
+- Results show both names, with the matching part highlighted, and items from the ingredient dictionary listed first.
+- If nothing matches, "Add *…* as a new item" adds it as our own item and offers to save it in the dictionary with
+  the other language filled in (it can be left empty and filled in later).
+
+### Regular items
+Things we buy that don't come from recipes: breakfast foods, milk, bread, coffee, fruit, toddler's food…
+
+- A list of regular items: ingredient from the dictionary (or own text), amount, and **how often**: every week, every
+  2 weeks, every month, or "ask every time".
+- On **Confirm week** the app asks "Add regular items? / Lisätäänkö vakiotuotteet?" with a list:
+  items that are due are already ticked, and the rest are listed unticked. One tap adds them to the main shop.
+- An item already on the list from a recipe (e.g. milk) is added together with it, not listed twice.
+- "Due" counts from the last time the item was on a confirmed list, so skipping it one week brings it back the next week.
+- An own item added to the list 3 times in a row is offered as a new regular item.
+
+## 8. Settings page
+
+- Family members: name, birth year, portion weight (changeable), lunch-at-home days
+- Summer / winter mode
+- Shopping day (Sat / Fri), extra-run day, perishable window (days)
+- Not-for-kids limit per period, Piltti on the list on/off
+- Holiday periods, which public holidays count, Google Calendar addresses + the words that mark a day off
+- "Don't repeat within N weeks"
+- Store section order
+- Regular items and how often each is bought
+- Holidays: dates, which meals are holiday meals, own holidays
+- Default main language for new devices
+
+## 9. Getting our recipes in
+
+- **One-time bulk import, done by Claude while building the app.** Put screenshots in `import/` and/or
+  links in `import/urls.txt`. Claude copies them out, translates both ways, links ingredients to the
+  dictionary (spoils easily, store section), suggests category / day type / season / tags, and writes
+  `data/seed_recipes.json`, which the app loads once. We check and fix them in the app.
+- **New recipes in the app**: a form with Finnish and English side by side, or **import from a web address**, which reads
+  the recipe data (schema.org/Recipe) that most recipe sites include (Valio, K-Ruoka, Kotikokki, Yhteishyvä…).
+  The second language is then filled in by hand.
+- Neither way of importing brings pictures: recipes get photos only when we take our own.
+- `import/` and the seed file stay **out of git**: they hold recipes copied from other people's websites.
+
+## 10. Pages
+
+| Page | What |
+|---|---|
+| `/` | Today: lunch and dinner, tap to open the cooking view; the next days below |
+| `/recipes` | Browse and search, filters (category, day type, season, perishable, not for kids, favourites) |
+| `/recipes/<id>` | Recipe and cooking view; edit |
+| `/plan` | This and next period's planner |
+| `/groceries` | Current grocery lists, tick items off |
+| `/ingredients` | Ingredient dictionary |
+| `/settings` | Section 8 |
+
+The JSON API mirrors these, like sahkovahti (`/api/recipes`, `/api/plan`, `/api/groceries`, `/api/settings`…), so
+sahkovahti's front page could later show today's menu.
+
+## 11. Database (SQLite)
+
+`ingredients`, `recipes`, `recipe_ingredients`, `recipe_steps`, `tags`, `recipe_tags`, `members`,
+`holiday_periods`, `holidays` (built-in and our own: name FI + EN, dates, holiday meals), `recipe_holidays`
+(recipe, holiday, always/sometimes), `day_overrides`, `plans` (period, status suggested/confirmed), `sessions`
+(plan, recipe, cook date, locked, scale), `session_slots` (session, date, breakfast/lunch/dinner; several sessions can share a
+slot, e.g. a holiday meal), `slot_guests` (date, meal, adults, kids), `plan_attendance` (plan, member, date, meal, home yes/no: the
+answers to "who is home this week"), `regular_items` (ingredient or own text, amount,
+unit, how often), `grocery_items` (plan, ingredient or own text, amount, unit, list main/extra, from recipe/regular/own,
+ticked), `photos` (recipe, file name, date taken, cover yes/no), `meta` (settings as JSON, like sahkovahti).
+What we've cooked before comes from confirmed plans.
+
+## 12. Build order
+
+1. **Basics**: project layout as in sahkovahti, database, ingredient dictionary, recipes (add, edit, browse),
+   cooking view, both languages. Running on the Pi with `tailscale serve`.
+2. **Bulk import** of our screenshots and links.
+3. **Settings and calendar**: members, lunch days, holidays and periods, Google Calendar, summer/winter mode.
+4. **Planner**: sessions, leftovers and lunches, rules, suggesting, editing, baking, guests, confirming.
+5. **Grocery list**: main and extra run, store order, shared ticking, regular items.
+6. **Holiday food**: holiday labels, holiday meals with several dishes, cooking ahead, holiday baking, order-ahead reminders.
+7. **Extras**: today's menu on sahkovahti, history and favourites, own photos, rounding to package sizes, import from web address.
+
+Tests with `python3 -m unittest discover -s tests`, like sahkovahti: public holiday dates, day types, portion
+scaling and unit conversion, adding up grocery items, and the planner's rules (perishable window, lunch coverage,
+not-for-kids limit, holiday recipes only on their holiday), and which regular items are due.
