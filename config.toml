@@ -1,0 +1,8 @@
+# Ruokalista configuration. Edit, then restart the app.
+# Family, holidays and other everyday settings will be on the app's Settings page instead.
+
+[app]
+timezone = "Europe/Helsinki"
+db_path  = "data/ruokalista.db"
+host     = "0.0.0.0"     # 0.0.0.0 = reachable from other devices on your home network
+port     = 8081          # sahkovahti uses 8080

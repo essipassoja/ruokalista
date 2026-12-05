@@ -1,0 +1,139 @@
+"""SQLite storage. The schema grows in numbered steps (MIGRATIONS); PRAGMA user_version records
+how many have been applied, so an existing database is upgraded in place on start-up."""
+from __future__ import annotations
+
+import sqlite3
+import threading
+from contextlib import contextmanager
+from pathlib import Path
+
+MIGRATIONS = [
+    # 1: ingredient dictionary and recipes
+    """
+    CREATE TABLE ingredients (
+        id          INTEGER PRIMARY KEY,
+        name_fi     TEXT NOT NULL DEFAULT '',
+        name_en     TEXT NOT NULL DEFAULT '',
+        section     TEXT NOT NULL DEFAULT 'other',   -- vocab.SECTIONS
+        buy_unit    TEXT NOT NULL DEFAULT '',        -- vocab.UNITS, the unit we buy it in
+        perishable  INTEGER NOT NULL DEFAULT 0,      -- spoils easily
+        pantry      INTEGER NOT NULL DEFAULT 0       -- always at home: salt, oil, flour…
+    );
+    CREATE TABLE recipes (
+        id              INTEGER PRIMARY KEY,
+        name_fi         TEXT NOT NULL DEFAULT '',
+        name_en         TEXT NOT NULL DEFAULT '',
+        desc_fi         TEXT NOT NULL DEFAULT '',
+        desc_en         TEXT NOT NULL DEFAULT '',
+        category        TEXT NOT NULL DEFAULT 'food',     -- vocab.CATEGORIES
+        day_type        TEXT NOT NULL DEFAULT 'either',   -- vocab.DAY_TYPES
+        season          TEXT NOT NULL DEFAULT 'any',      -- vocab.SEASONS
+        portions        REAL NOT NULL DEFAULT 4,          -- adult portions the recipe makes
+        keeps_days      INTEGER NOT NULL DEFAULT 2,       -- how long leftovers keep
+        reheats         INTEGER NOT NULL DEFAULT 1,       -- good as next day's lunch
+        not_for_kids    INTEGER NOT NULL DEFAULT 0,
+        main_ingredient TEXT NOT NULL DEFAULT '',         -- vocab.MAIN_INGREDIENTS
+        prep_min        INTEGER,
+        cook_min        INTEGER,
+        favourite       INTEGER NOT NULL DEFAULT 0,
+        notes           TEXT NOT NULL DEFAULT '',
+        source_url      TEXT NOT NULL DEFAULT '',
+        created         TEXT NOT NULL DEFAULT (datetime('now')),
+        updated         TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    -- one row per ingredient line, or a heading line ("Kastike / Sauce") when ingredient_id is NULL
+    CREATE TABLE recipe_items (
+        recipe_id     INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+        pos           INTEGER NOT NULL,
+        ingredient_id INTEGER REFERENCES ingredients(id),
+        amount        REAL,
+        unit          TEXT NOT NULL DEFAULT '',
+        note_fi       TEXT NOT NULL DEFAULT '',   -- "hienonnettuna" / heading text
+        note_en       TEXT NOT NULL DEFAULT '',   -- "finely chopped"
+        PRIMARY KEY (recipe_id, pos)
+    );
+    CREATE INDEX recipe_items_ingredient ON recipe_items(ingredient_id);
+    CREATE TABLE recipe_steps (
+        recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+        pos       INTEGER NOT NULL,
+        text_fi   TEXT NOT NULL DEFAULT '',
+        text_en   TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (recipe_id, pos)
+    );
+    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+    """,
+    # 2: family members and holiday periods (the rest of the settings is JSON in meta)
+    """
+    CREATE TABLE members (
+        id          INTEGER PRIMARY KEY,
+        name        TEXT NOT NULL,
+        birth_year  INTEGER NOT NULL,
+        weight      REAL,                            -- own portion size; NULL = from the age group
+        lunch_days  TEXT NOT NULL DEFAULT '1111111', -- usual lunch at home, Mon..Sun
+        pos         INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE holiday_periods (
+        id       INTEGER PRIMARY KEY,
+        name_fi  TEXT NOT NULL DEFAULT '',
+        name_en  TEXT NOT NULL DEFAULT '',
+        start    TEXT NOT NULL,                      -- YYYY-MM-DD, first day
+        end      TEXT NOT NULL                       -- last day, included
+    );
+    """,
+]
+
+
+class DB:
+    def __init__(self, path: Path | str):
+        if str(path) != ":memory:":
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA foreign_keys=ON")
+        self._conn.execute("PRAGMA journal_mode=WAL")
+        self._conn.execute("PRAGMA synchronous=NORMAL")   # safe with WAL, fewer flushes to the SD card
+        self._lock = threading.RLock()
+        self.created = self._migrate()
+
+    def _migrate(self) -> bool:
+        """Apply the schema steps not yet in the file. Returns True for a brand new database."""
+        with self._lock:
+            done = self._conn.execute("PRAGMA user_version").fetchone()[0]
+            for n, sql in enumerate(MIGRATIONS[done:], start=done + 1):
+                # one step is one transaction: it is applied whole or not at all
+                try:
+                    self._conn.executescript(f"BEGIN;\n{sql}\nPRAGMA user_version={n};\nCOMMIT;")
+                except Exception:
+                    if self._conn.in_transaction:
+                        self._conn.execute("ROLLBACK")
+                    raise
+            return done == 0
+
+    @contextmanager
+    def tx(self):
+        """One transaction: everything inside is saved together, or nothing if an error is raised."""
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield self._conn
+                self._conn.execute("COMMIT")
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+
+    def query(self, sql: str, args=()) -> list[dict]:
+        with self._lock:
+            return [dict(r) for r in self._conn.execute(sql, args).fetchall()]
+
+    def get_meta(self, key: str) -> str | None:
+        rows = self.query("SELECT value FROM meta WHERE key=?", (key,))
+        return rows[0]["value"] if rows else None
+
+    def set_meta(self, key: str, value: str):
+        with self.tx() as c:
+            c.execute("INSERT INTO meta(key, value) VALUES(?, ?) "
+                      "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+
+    def close(self):
+        with self._lock:
+            self._conn.close()

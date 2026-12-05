@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Asetukset · Ruokalista</title>
+<link rel="icon" href="/static/icons/icon-192.png">
+<link rel="stylesheet" href="/static/base.css">
+<link rel="stylesheet" href="/static/settings/settings.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ruokalista">
+<meta name="theme-color" content="#f4f3f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121211" media="(prefers-color-scheme: dark)">
+<script src="/static/i18n.js" defer></script>
+<script src="/static/app.js" defer></script>
+<script src="/static/settings/settings.js" defer></script>
+</head>
+<body class="settings-page">
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <button class="menu-btn" id="menuBtn" data-t-label="open_menu" aria-controls="drawer" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+      </button>
+      <h1 data-t="settings"></h1>
+    </div>
+    <button id="langBtn" class="lang-btn" data-t-label="switch_lang">FI</button>
+  </header>
+
+  <form id="form" class="settings" novalidate autocomplete="off">
+    <nav class="settings-nav" aria-label="Settings sections">
+      <a href="#s-family" data-t="family"></a>
+      <a href="#s-portions" data-t="portion_sizes"></a>
+      <a href="#s-season" data-t="season_mode"></a>
+      <a href="#s-shopping" data-t="shopping"></a>
+      <a href="#s-holidays" data-t="holidays"></a>
+      <a href="#s-calendar" data-t="calendar"></a>
+      <a href="#s-store" data-t="store_order"></a>
+      <a href="#s-lang" data-t="language"></a>
+    </nav>
+
+    <div class="settings-main" id="main">
+      <fieldset class="panel" id="s-family">
+        <legend data-t="family"></legend>
+        <p class="hint" data-t="family_hint"></p>
+        <div id="members" class="members"></div>
+        <button type="button" id="addMember">+ <span data-t="add_member" data-inline></span></button>
+      </fieldset>
+
+      <fieldset class="panel" id="s-portions">
+        <legend data-t="portion_sizes"></legend>
+        <p class="hint" data-t="portion_sizes_hint"></p>
+        <div class="weights" id="weights"></div>
+      </fieldset>
+
+      <fieldset class="panel" id="s-season">
+        <legend data-t="season_mode"></legend>
+        <div class="seg big" id="seasonSeg" role="radiogroup"></div>
+        <p class="hint" data-t="season_hint"></p>
+      </fieldset>
+
+      <fieldset class="panel" id="s-shopping">
+        <legend data-t="shopping"></legend>
+        <div class="field"><span data-t="shop_day"></span><div class="control seg" id="shopSeg" role="radiogroup"></div>
+          <small id="shopHint"></small></div>
+        <div class="field"><span data-t="extra_run_day"></span><div class="control seg" id="extraSeg" role="radiogroup"></div></div>
+        <div class="two">
+          <label class="field"><span data-t="perishable_days"></span>
+            <input type="number" id="perishable_days" min="0" max="6" step="1" inputmode="numeric">
+            <small data-t="perishable_days_hint"></small></label>
+          <label class="field"><span data-t="repeat_weeks"></span>
+            <input type="number" id="repeat_weeks" min="0" max="12" step="1" inputmode="numeric">
+            <small data-t="repeat_weeks_hint"></small></label>
+          <label class="field"><span data-t="kids_limit"></span>
+            <input type="number" id="kids_limit" min="0" max="7" step="1" inputmode="numeric"></label>
+          <label class="check piltti"><input type="checkbox" id="piltti"><span data-t="piltti_hint"></span></label>
+        </div>
+      </fieldset>
+
+      <fieldset class="panel" id="s-holidays">
+        <legend data-t="holidays"></legend>
+        <h3 data-t="public_holidays"></h3>
+        <p class="hint" data-t="public_holidays_hint"></p>
+        <div class="publics" id="publics"></div>
+        <h3 data-t="holiday_periods"></h3>
+        <p class="hint" data-t="holiday_periods_hint"></p>
+        <div id="periods" class="periods"></div>
+        <button type="button" id="addPeriod">+ <span data-t="add_period" data-inline></span></button>
+      </fieldset>
+
+      <fieldset class="panel" id="s-calendar">
+        <legend data-t="calendar"></legend>
+        <p class="hint" data-t="calendar_hint"></p>
+        <label class="field"><span data-t="calendar_urls"></span>
+          <textarea id="calendar_urls" rows="3" spellcheck="false" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"></textarea></label>
+        <label class="field"><span data-t="calendar_words"></span>
+          <input type="text" id="calendar_words" maxlength="300"><small data-t="calendar_words_hint"></small></label>
+        <p class="hint" id="calStatus"></p>
+      </fieldset>
+
+      <fieldset class="panel" id="s-store">
+        <legend data-t="store_order"></legend>
+        <p class="hint" data-t="store_order_hint"></p>
+        <ol class="sections" id="sections"></ol>
+      </fieldset>
+
+      <fieldset class="panel" id="s-lang">
+        <legend data-t="language"></legend>
+        <div class="field"><span data-t="default_lang"></span><div class="control seg" id="langSeg" role="radiogroup"></div>
+          <small data-t="default_lang_hint"></small></div>
+      </fieldset>
+
+      <p class="error" id="error" role="alert" hidden></p>
+      <div class="savebar">
+        <span class="unsaved" id="unsaved" hidden data-t="unsaved_changes" data-inline></span>
+        <span class="spacer"></span>
+        <button type="submit" class="primary" id="save"><span data-t="save" data-inline></span></button>
+      </div>
+    </div>
+
+    <aside class="panel preview" aria-labelledby="previewHead">
+      <h2 id="previewHead" data-t="preview"></h2>
+      <p class="hint" data-t="preview_hint"></p>
+      <ol class="days" id="days"><li class="muted" data-t="loading"></li></ol>
+    </aside>
+  </form>
+</div>
+
+<div class="scrim" id="scrim" hidden></div>
+<nav class="drawer" id="drawer" hidden aria-label="Menu">
+  <div class="drawer-head"><strong>Ruokalista</strong>
+    <button class="menu-btn" id="drawerClose" data-t-label="close">✕</button></div>
+  <a href="/recipes" data-t="recipes"></a>
+  <a href="/ingredients" data-t="ingredients"></a>
+  <a href="/settings" data-t="settings"></a>
+</nav>
+</body>
+</html>

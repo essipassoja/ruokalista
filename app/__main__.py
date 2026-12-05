@@ -1,0 +1,43 @@
+"""Run with:  python3 -m app            (from the project folder)
+          python3 -m app --config /path/to/config.toml
+"""
+import argparse
+import logging
+import signal
+import sys
+
+from . import config
+from .db import DB
+from .seed import seed_ingredients
+from .server import App, make_server
+from .settings import Settings
+from .store import Store
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Ruokalista – recipes, weekly menu and grocery list")
+    ap.add_argument("--config", help="path to config.toml")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    args = ap.parse_args()
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
+                        format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
+
+    cfg = config.load(args.config)
+    db = DB(cfg.db_path)
+    if db.created:
+        seed_ingredients(db)
+        logging.info("new database at %s, starter ingredients added", cfg.db_path)
+    httpd = make_server(App(cfg, Store(db), Settings(db, cfg.tz)))
+    # systemd stops the service with SIGTERM: exit cleanly so the database is closed properly
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    logging.info("ruokalista on http://%s:%d", cfg.host, cfg.port)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        db.close()
+
+
+if __name__ == "__main__":
+    main()

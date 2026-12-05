@@ -1,0 +1,255 @@
+// Two languages everywhere: the main language in normal text, the other one smaller underneath.
+// The main language is chosen per device (stored in the browser) with the FI/EN button in the header.
+// Elements with data-t="key" get that text from T below; data-t-ph="key" sets a placeholder,
+// data-t-label="key" an aria-label.
+const T = {
+  // menu and page titles
+  recipes: ["Reseptit", "Recipes"],
+  ingredients: ["Ainesosat", "Ingredients"],
+  menu: ["Valikko", "Menu"],
+  open_menu: ["Avaa valikko", "Open menu"],
+  close: ["Sulje", "Close"],
+  switch_lang: ["Vaihda pääkieli", "Switch main language"],
+  // common actions
+  save: ["Tallenna", "Save"],
+  cancel: ["Peruuta", "Cancel"],
+  delete: ["Poista", "Delete"],
+  edit: ["Muokkaa", "Edit"],
+  add: ["Lisää", "Add"],
+  back: ["Takaisin", "Back"],
+  search: ["Hae", "Search"],
+  saved: ["Tallennettu", "Saved"],
+  deleted: ["Poistettu", "Deleted"],
+  all: ["Kaikki", "All"],
+  yes: ["Kyllä", "Yes"],
+  no: ["Ei", "No"],
+  offline: ["Ei yhteyttä sovellukseen – näytetään viimeksi ladattu versio", "App not reachable – showing the last loaded copy"],
+  unsaved: ["Tallentamattomia muutoksia. Poistutaanko silti?", "Unsaved changes. Leave anyway?"],
+  missing_lang: ["käännös puuttuu", "translation missing"],
+  // recipe list
+  new_recipe: ["Uusi resepti", "New recipe"],
+  search_recipes: ["Hae reseptejä tai ainesosia…", "Search recipes or ingredients…"],
+  favourites: ["Suosikit", "Favourites"],
+  no_recipes: ["Ei vielä reseptejä. Lisää ensimmäinen!", "No recipes yet. Add the first one!"],
+  no_matches: ["Ei osumia", "No matches"],
+  n_recipes: ["reseptiä", "recipes"],
+  filters: ["Rajaa", "Filter"],
+  perishable: ["Pilaantuu helposti", "Spoils easily"],
+  not_for_kids: ["Ei lapsille", "Not for kids"],
+  missing_translation: ["Käännös puuttuu", "Translation missing"],
+  // recipe page
+  portions: ["Annoksia", "Portions"],
+  for_portions: ["annosta", "portions"],
+  steps: ["Työvaiheet", "Steps"],
+  start_cooking: ["Aloita kokkaus", "Start cooking"],
+  stop_cooking: ["Lopeta", "Stop"],
+  step: ["Vaihe", "Step"],
+  prev: ["Edellinen", "Previous"],
+  next: ["Seuraava", "Next"],
+  done: ["Valmis!", "Done!"],
+  all_steps: ["Kaikki vaiheet", "All steps"],
+  screen_on: ["Näyttö pysyy päällä", "Screen stays on"],
+  timer: ["Ajastin", "Timer"],
+  timer_done: ["Aika loppui!", "Time's up!"],
+  prep: ["Valmistelu", "Prep"],
+  cooking_time: ["Kypsennys", "Cooking"],
+  minutes: ["min", "min"],
+  keeps: ["Säilyy", "Keeps"],
+  reheats: ["Lämmitettäväksi", "Reheats well"],
+  source: ["Lähde", "Source"],
+  notes: ["Muistiinpanot", "Notes"],
+  favourite: ["Suosikki", "Favourite"],
+  reset_ticks: ["Tyhjennä rastit", "Clear ticks"],
+  no_steps: ["Ei työvaiheita.", "No steps."],
+  no_items: ["Ei ainesosia.", "No ingredients."],
+  not_found: ["Reseptiä ei löytynyt.", "Recipe not found."],
+  // edit page
+  edit_recipe: ["Muokkaa reseptiä", "Edit recipe"],
+  name: ["Nimi", "Name"],
+  desc_fi: ["Kuvaus suomeksi", "Description in Finnish"],
+  desc_en: ["Kuvaus englanniksi", "Description in English"],
+  keeps_days: ["Säilyy (päivää)", "Keeps (days)"],
+  category: ["Ryhmä", "Category"],
+  day_type: ["Milloin", "When"],
+  season: ["Vuodenaika", "Season"],
+  main_ingredient: ["Pääraaka-aine", "Main ingredient"],
+  portions_hint: ["Montako aikuisen annosta resepti tekee", "How many adult portions the recipe makes"],
+  keeps_hint: ["Montako päivää tähteet säilyvät", "How many days leftovers keep"],
+  reheats_hint: ["Käy seuraavan päivän lounaaksi", "Good as next day's lunch"],
+  kids_hint: ["Esim. tulinen; taaperolle Piltti", "E.g. spicy; the toddler gets Piltti"],
+  prep_min: ["Valmistelu (min)", "Prep (min)"],
+  cook_min: ["Kypsennys (min)", "Cooking (min)"],
+  source_url: ["Lähteen osoite", "Source address"],
+  add_ingredient: ["Ainesosa", "Ingredient"],
+  add_heading: ["Väliotsikko", "Heading"],
+  heading_fi: ["Väliotsikko (suomeksi)", "Heading (Finnish)"],
+  heading_en: ["Väliotsikko (englanniksi)", "Heading (English)"],
+  amount: ["Määrä", "Amount"],
+  unit: ["Yksikkö", "Unit"],
+  note_fi: ["Lisätieto (suomeksi)", "Note (Finnish)"],
+  note_en: ["Lisätieto (englanniksi)", "Note (English)"],
+  choose_ingredient: ["Hae ainesosaa…", "Search ingredient…"],
+  add_step: ["Vaihe", "Step"],
+  step_fi: ["Suomeksi", "In Finnish"],
+  step_en: ["Englanniksi", "In English"],
+  move_up: ["Siirrä ylös", "Move up"],
+  move_down: ["Siirrä alas", "Move down"],
+  remove: ["Poista rivi", "Remove line"],
+  delete_recipe_q: ["Poistetaanko resepti?", "Delete this recipe?"],
+  basics: ["Perustiedot", "Basics"],
+  planning: ["Suunnittelua varten", "For planning"],
+  more: ["Lisätiedot", "More"],
+  // ingredient dictionary
+  new_ingredient: ["Uusi ainesosa", "New ingredient"],
+  edit_ingredient: ["Muokkaa ainesosaa", "Edit ingredient"],
+  search_ingredients: ["Hae ainesosia…", "Search ingredients…"],
+  name_fi: ["Nimi suomeksi", "Name in Finnish"],
+  name_en: ["Nimi englanniksi", "Name in English"],
+  section: ["Kaupan osasto", "Store section"],
+  buy_unit: ["Ostetaan yksikössä", "Bought in"],
+  perishable_hint: ["Ostetaan vasta lähellä kokkauspäivää", "Bought close to the cooking day"],
+  pantry: ["Aina kotona", "Always at home"],
+  pantry_hint: ["Esim. suola, öljy, jauhot – ei ostoslistalle", "E.g. salt, oil, flour – left off the grocery list"],
+  used_in: ["Käytössä", "Used in"],
+  unused: ["Ei käytössä", "Not used"],
+  delete_ingredient_q: ["Poistetaanko ainesosa?", "Delete this ingredient?"],
+  add_as_new: ["Lisää uutena", "Add as new"],
+  n_ingredients: ["ainesosaa", "ingredients"],
+  // settings
+  settings: ["Asetukset", "Settings"],
+  unsaved_changes: ["Tallentamattomia muutoksia", "Unsaved changes"],
+  family: ["Perhe", "Family"],
+  family_hint: ["Portion koko tulee iästä, ellei anna omaa. Lounaspäivät ovat tavallinen viikko; jokaisen viikon päivät kysytään suunnittelun alussa.",
+    "Portion size comes from age unless you give one. Lunch days are a usual week; each week's days are asked when planning starts."],
+  add_member: ["Lisää perheenjäsen", "Add family member"],
+  member_name: ["Nimi", "Name"],
+  birth_year: ["Syntymävuosi", "Birth year"],
+  own_portion: ["Oma annoskoko", "Own portion size"],
+  from_age: ["iän mukaan", "from age"],
+  lunch_at_home: ["Lounaalla kotona", "Lunch at home"],
+  remove_member_q: ["Poistetaanko perheenjäsen?", "Remove this family member?"],
+  no_members: ["Ei vielä perheenjäseniä.", "No family members yet."],
+  portion_sizes: ["Annoskoot iän mukaan", "Portion sizes by age"],
+  portion_sizes_hint: ["Aikuisen annos = 1. Näillä lasketaan, kuinka paljon ruokaa tehdään.", "An adult portion = 1. Used to work out how much food to make."],
+  season_mode: ["Vuodenaika", "Season"],
+  season_hint: ["Vaihda käsin, esim. kun grillikausi alkaa. Suunnittelu ehdottaa vain tämän vuodenajan ruokia.",
+    "Switch by hand, e.g. when BBQ season starts. The planner only suggests food for this season."],
+  shopping: ["Kauppa ja suunnittelu", "Shopping and planning"],
+  shop_day: ["Kauppapäivä", "Shopping day"],
+  shop_sat_hint: ["Ostokset kattavat lauantain päivällisestä seuraavan lauantain lounaaseen.", "The shop covers Saturday dinner to the next Saturday lunch."],
+  shop_fri_hint: ["Ostokset kattavat lauantain lounaasta seuraavaan perjantaihin.", "The shop covers Saturday lunch to the next Friday."],
+  extra_run_day: ["Lisäkauppareissun päivä", "Extra grocery run day"],
+  perishable_days: ["Pilaantuvat ruoat (päivää kaupasta)", "Perishable food (days after shopping)"],
+  perishable_days_hint: ["Helposti pilaantuva ruoka kokataan viimeistään näin monen päivän päästä kaupasta.", "Food that spoils easily is cooked at most this many days after the shopping trip."],
+  kids_limit: ["Ei lapsille -ruokia viikossa", "Not-for-kids meals a week"],
+  piltti_hint: ["Piltti ostoslistalle ei lapsille -aterioille", "Piltti on the grocery list for not-for-kids meals"],
+  repeat_weeks: ["Ei samaa ruokaa (viikkoon)", "Don't repeat within (weeks)"],
+  repeat_weeks_hint: ["Ruokaa ei ehdoteta, jos se on syöty näin monen viikon sisällä.", "A recipe isn't suggested if it was eaten within this many weeks."],
+  holidays: ["Pyhät ja lomat", "Holidays"],
+  public_holidays: ["Arkipyhät", "Public holidays"],
+  public_holidays_hint: ["Valitut pyhät ovat viikonloppupäiviä.", "The ticked holidays count as weekend days."],
+  holiday_periods: ["Lomakaudet", "Holiday periods"],
+  holiday_periods_hint: ["Kaikki lomakauden päivät ovat viikonloppupäiviä.", "Every day of a holiday period is a weekend day."],
+  add_period: ["Lisää lomakausi", "Add holiday period"],
+  period_name_fi: ["Nimi suomeksi, esim. Joululoma", "Name in Finnish, e.g. Joululoma"],
+  period_name_en: ["Nimi englanniksi, esim. Christmas holiday", "Name in English, e.g. Christmas holiday"],
+  start: ["Alkaa", "Starts"],
+  end: ["Päättyy", "Ends"],
+  no_periods: ["Ei lomakausia.", "No holiday periods."],
+  calendar: ["Google-kalenteri", "Google Calendar"],
+  calendar_hint: ["Google-kalenterissa: Asetukset → oma kalenteri → Integroi kalenteri → Salainen osoite iCal-muodossa. Yksi osoite riviä kohden. Osoite on kuin salasana: kuka tahansa voi lukea kalenterin sillä.",
+    "In Google Calendar: Settings → your calendar → Integrate calendar → Secret address in iCal format. One address per line. The address works like a password: anyone who has it can read the calendar."],
+  calendar_urls: ["Kalenterien osoitteet", "Calendar addresses"],
+  calendar_words: ["Vapaapäivän sanat", "Words for a day off"],
+  calendar_words_hint: ["Koko päivän tapahtumat, joiden nimessä on jokin näistä, tekevät päivistä viikonloppupäiviä. Pilkulla erotettuna.",
+    "All-day events with one of these in the title make those days weekend days. Separated by commas."],
+  calendar_none: ["Ei kalenteria.", "No calendar."],
+  calendar_ok: ["Kalenteri luettu", "Calendar read"],
+  calendar_events: ["tapahtumaa", "events"],
+  store_order: ["Kaupan osastojen järjestys", "Order of store sections"],
+  store_order_hint: ["Ostoslista näytetään tässä järjestyksessä. Järjestä kuten Prisma Kempeleessä kävellessä.", "The grocery list follows this order. Arrange it the way you walk through Prisma Kempele."],
+  language: ["Kieli", "Language"],
+  default_lang: ["Pääkieli uusilla laitteilla", "Main language on new devices"],
+  default_lang_hint: ["Jokainen laite voi vaihtaa omansa FI/EN-napista.", "Each device can switch its own with the FI/EN button."],
+  preview: ["Tulevat päivät", "Coming days"],
+  preview_hint: ["Arki vai viikonloppu, ja miksi. Päivittyy tallennettaessa.", "Weekday or weekend, and why. Updates when you save."],
+  weekday_day: ["Arki", "Weekday"],
+  weekend_day: ["Viikonloppu", "Weekend"],
+  loading: ["Ladataan…", "Loading…"],
+};
+
+const L = (() => {
+  const KEY = "ruokalista.lang";
+  const chosen = !!localStorage.getItem(KEY);   // false until this device picks one (or gets the default)
+  let main = localStorage.getItem(KEY) || ((navigator.language || "").toLowerCase().startsWith("fi") ? "fi" : "en");
+  const listeners = [];
+
+  const other = () => (main === "fi" ? "en" : "fi");
+  // the text in the main language, or the other one when it is missing
+  const text = (fi, en) => { const v = { fi, en }; return v[main] || v[other()] || ""; };
+
+  /** Two-language element. hl: a function(text) -> Node for highlighting search matches.
+   *  inline: both on one line ("Tallenna · Save"). */
+  function bi(fi, en, { inline = false, tag = "span", hl = null, cls = "" } = {}) {
+    const v = { fi: fi || "", en: en || "" };
+    const el = document.createElement(tag);
+    el.className = ("bi " + (inline ? "inline " : "") + cls).trim();
+    const first = v[main] ? main : other();
+    const second = first === main ? other() : main;
+    const put = (span, s) => { if (hl) span.append(hl(s)); else span.textContent = s; };
+    const m = document.createElement("span");
+    m.className = "main";
+    m.lang = first;
+    put(m, v[first]);
+    el.append(m);
+    if (v[second] && v[second] !== v[first]) {
+      const a = document.createElement("span");
+      a.className = "alt";
+      a.lang = second;
+      put(a, v[second]);
+      el.append(a);
+    }
+    return el;
+  }
+
+  const t = (key, opts) => bi(...(T[key] || [key, key]), opts);
+  // plain string in the main language (for title attributes and the like)
+  const tt = (key) => (T[key] || [key, key])[main === "fi" ? 0 : 1];
+  // both languages in one string, main first (for placeholders and confirm())
+  const both = (key) => { const [fi, en] = T[key] || [key, key]; return main === "fi" ? `${fi} / ${en}` : `${en} / ${fi}`; };
+
+  function fill(root = document) {
+    root.querySelectorAll("[data-t]").forEach((el) => {
+      el.replaceChildren(t(el.dataset.t, { inline: "inline" in el.dataset }));
+    });
+    root.querySelectorAll("[data-t-ph]").forEach((el) => { el.placeholder = both(el.dataset.tPh); });
+    root.querySelectorAll("[data-t-label]").forEach((el) => {
+      el.setAttribute("aria-label", both(el.dataset.tLabel));
+      el.title = both(el.dataset.tLabel);
+    });
+    const btn = document.getElementById("langBtn");
+    if (btn) btn.innerHTML = main === "fi" ? 'FI <span class="off">/ EN</span>' : 'EN <span class="off">/ FI</span>';
+    document.documentElement.lang = main;
+  }
+
+  function set(lang) {
+    main = lang;
+    localStorage.setItem(KEY, lang);
+    fill();
+    listeners.forEach((fn) => fn(main));
+  }
+
+  /** Number in the main language's style: 1,5 in Finnish, 1.5 in English. */
+  const num = (x, digits = 2) => new Intl.NumberFormat(main === "fi" ? "fi-FI" : "en-GB", { maximumFractionDigits: digits }).format(x);
+
+  return {
+    get main() { return main; }, chosen, other, text, bi, t, tt, both, fill, set, num,
+    onChange: (fn) => listeners.push(fn),
+    toggle: () => set(other()),
+  };
+})();
+
+document.addEventListener("DOMContentLoaded", () => {
+  L.fill();
+  document.getElementById("langBtn")?.addEventListener("click", () => L.toggle());
+});

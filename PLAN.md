@@ -333,6 +333,7 @@ What we've cooked before comes from confirmed plans.
    cooking view, both languages. Running on the Pi with `tailscale serve`.
 2. **Bulk import** of our screenshots and links.
 3. **Settings and calendar**: members, lunch days, holidays and periods, Google Calendar, summer/winter mode.
+   *Done together with step 1; regular items and holiday food settings come with their own steps.*
 4. **Planner**: sessions, leftovers and lunches, rules, suggesting, editing, baking, guests, confirming.
 5. **Grocery list**: main and extra run, store order, shared ticking, regular items.
 6. **Holiday food**: holiday labels, holiday meals with several dishes, cooking ahead, holiday baking, order-ahead reminders.

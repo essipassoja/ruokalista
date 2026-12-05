@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Muokkaa · Ruokalista</title>
+<link rel="icon" href="/static/icons/icon-192.png">
+<link rel="stylesheet" href="/static/base.css">
+<link rel="stylesheet" href="/static/edit/edit.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ruokalista">
+<meta name="theme-color" content="#f4f3f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121211" media="(prefers-color-scheme: dark)">
+<script src="/static/i18n.js" defer></script>
+<script src="/static/app.js" defer></script>
+<script src="/static/edit/edit.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <button class="menu-btn" id="menuBtn" data-t-label="open_menu" aria-controls="drawer" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+      </button>
+      <h1 id="title"></h1>
+    </div>
+    <button id="langBtn" class="lang-btn" data-t-label="switch_lang">FI</button>
+  </header>
+
+  <form id="form" novalidate autocomplete="off">
+    <fieldset class="panel">
+      <legend data-t="basics"></legend>
+      <div class="two">
+        <label class="field"><span data-t="name_fi"></span><input type="text" id="name_fi" lang="fi" maxlength="120"></label>
+        <label class="field"><span data-t="name_en"></span><input type="text" id="name_en" lang="en" maxlength="120"></label>
+        <label class="field"><span data-t="desc_fi"></span>
+          <textarea id="desc_fi" lang="fi" rows="2" maxlength="4000"></textarea></label>
+        <label class="field"><span data-t="desc_en"></span>
+          <textarea id="desc_en" lang="en" rows="2" maxlength="4000"></textarea></label>
+      </div>
+      <div class="field"><span data-t="category"></span><div class="control seg" id="category" role="radiogroup"></div></div>
+      <div class="two">
+        <label class="field"><span data-t="portions"></span>
+          <input type="text" id="portions" inputmode="decimal" value="4"><small data-t="portions_hint"></small></label>
+      </div>
+    </fieldset>
+
+    <fieldset class="panel" id="planPanel">
+      <legend data-t="planning"></legend>
+      <div class="field" data-for="food"><span data-t="day_type"></span><div class="control seg" id="day_type" role="radiogroup"></div></div>
+      <div class="field" data-for="food breakfast"><span data-t="season"></span><div class="control seg" id="season" role="radiogroup"></div></div>
+      <div class="two">
+        <label class="field" data-for="food"><span data-t="main_ingredient"></span><select id="main_ingredient"></select></label>
+        <label class="field" data-for="food breakfast"><span data-t="keeps_days"></span>
+          <input type="number" id="keeps_days" min="0" max="30" step="1" inputmode="numeric" value="2"><small data-t="keeps_hint"></small></label>
+      </div>
+      <label class="check" data-for="food breakfast"><input type="checkbox" id="reheats" checked>
+        <span><span data-t="reheats"></span><small data-t="reheats_hint"></small></span></label>
+      <label class="check" data-for="food breakfast"><input type="checkbox" id="not_for_kids">
+        <span><span data-t="not_for_kids"></span><small data-t="kids_hint"></small></span></label>
+    </fieldset>
+
+    <fieldset class="panel">
+      <legend data-t="ingredients"></legend>
+      <div id="items" class="irows"></div>
+      <div class="row">
+        <button type="button" id="addItem">+ <span data-t="add_ingredient" data-inline></span></button>
+        <button type="button" id="addHeading">+ <span data-t="add_heading" data-inline></span></button>
+      </div>
+    </fieldset>
+
+    <fieldset class="panel">
+      <legend data-t="steps"></legend>
+      <ol id="steps" class="srows"></ol>
+      <button type="button" id="addStep">+ <span data-t="add_step" data-inline></span></button>
+    </fieldset>
+
+    <fieldset class="panel">
+      <legend data-t="more"></legend>
+      <div class="two">
+        <label class="field"><span data-t="prep_min"></span><input type="number" id="prep_min" min="0" step="1" inputmode="numeric"></label>
+        <label class="field"><span data-t="cook_min"></span><input type="number" id="cook_min" min="0" step="1" inputmode="numeric"></label>
+      </div>
+      <label class="field"><span data-t="source_url"></span><input type="url" id="source_url" maxlength="500" placeholder="https://"></label>
+      <label class="field"><span data-t="notes"></span><textarea id="notes" rows="3" maxlength="4000"></textarea></label>
+      <label class="check"><input type="checkbox" id="favourite"><span data-t="favourite"></span></label>
+    </fieldset>
+
+    <p class="error" id="error" role="alert" hidden></p>
+    <div class="savebar">
+      <button type="button" id="delete" class="danger" hidden><span data-t="delete" data-inline></span></button>
+      <span class="spacer"></span>
+      <a class="btn" id="cancel" href="/recipes"><span data-t="cancel" data-inline></span></a>
+      <button type="submit" class="primary" id="save"><span data-t="save" data-inline></span></button>
+    </div>
+  </form>
+</div>
+
+<div class="scrim" id="scrim" hidden></div>
+<nav class="drawer" id="drawer" hidden aria-label="Menu">
+  <div class="drawer-head"><strong>Ruokalista</strong>
+    <button class="menu-btn" id="drawerClose" data-t-label="close">✕</button></div>
+  <a href="/recipes" data-t="recipes"></a>
+  <a href="/ingredients" data-t="ingredients"></a>
+  <a href="/settings" data-t="settings"></a>
+</nav>
+</body>
+</html>

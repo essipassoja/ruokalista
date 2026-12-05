@@ -1,0 +1,46 @@
+/* ---------- recipe editor ---------- */
+#form { display: block; }
+#form fieldset.panel { display: grid; gap: 14px; margin: 0 0 16px; min-width: 0; }
+#form legend { font-weight: 650; font-size: 17px; padding: 0 6px; margin-left: -6px; }
+#form .two > * { min-width: 0; }
+#form .field > textarea, #form .field > input, #form .field > select { width: 100%; }
+#form .seg { display: flex; width: fit-content; max-width: 100%; }
+
+/* ingredient lines: name | amount + unit | notes | buttons; stacked on a phone */
+.irows { display: grid; gap: 10px; }
+.irow { display: grid; grid-template-columns: minmax(180px, 2fr) minmax(150px, 1.2fr) minmax(200px, 2fr) auto; gap: 8px; align-items: start;
+  padding-bottom: 10px; border-bottom: 1px dashed var(--border); }
+.irow.heading { grid-template-columns: 1fr 1fr auto; }
+.irow.heading input { font-weight: 650; }
+.irow input, .irow select { width: 100%; }
+.irow .amount { display: grid; grid-template-columns: 70px 1fr; gap: 6px; }
+.irow .notes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.irow .notes input { font-size: 14px; }
+.rowbtns { display: flex; gap: 2px; }
+.rowbtns button { min-height: 40px; min-width: 34px; }
+@media (max-width: 820px) {
+  .irow { grid-template-columns: 1fr auto; }
+  .irow > .picker { grid-column: 1 / -1; }
+  .irow .notes { grid-column: 1 / -1; grid-row: 3; }
+  .irow.heading { grid-template-columns: 1fr; }
+}
+
+.picker { position: relative; }
+.picklist { position: absolute; z-index: 15; left: 0; right: 0; top: calc(100% + 4px); list-style: none; margin: 0; padding: 4px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18);
+  max-height: 320px; overflow: auto; min-width: 260px; }
+.picklist li { padding: 9px 10px; border-radius: 8px; cursor: pointer; }
+.picklist li.at, .picklist li:hover { background: var(--accent-soft); }
+.picklist .addnew { color: var(--accent-strong); font-weight: 600; border-top: 1px solid var(--border); margin-top: 2px; }
+.picklist .fresh { color: var(--fresh); }
+
+.srows { margin: 0; padding-left: 22px; display: grid; gap: 12px; }
+.srow { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: start; }
+.srow::marker { font-weight: 700; color: var(--accent-strong); }
+.srow textarea { width: 100%; overflow: hidden; }
+@media (max-width: 560px) { .srow { grid-template-columns: 1fr; } }
+
+.error { color: #fff; background: var(--bad); border-radius: 10px; padding: 10px 14px; }
+.savebar { position: sticky; bottom: 0; z-index: 5; display: flex; gap: 10px; align-items: center; padding: 12px 0 calc(12px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(to bottom, transparent, var(--bg) 30%); }
+.savebar .spacer { flex: 1; }

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Resepti · Ruokalista</title>
+<link rel="icon" href="/static/icons/icon-192.png">
+<link rel="stylesheet" href="/static/base.css">
+<link rel="stylesheet" href="/static/recipe/recipe.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ruokalista">
+<meta name="theme-color" content="#f4f3f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121211" media="(prefers-color-scheme: dark)">
+<script src="/static/i18n.js" defer></script>
+<script src="/static/app.js" defer></script>
+<script src="/static/recipe/recipe.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <button class="menu-btn" id="menuBtn" data-t-label="open_menu" aria-controls="drawer" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+      </button>
+      <a class="btn ghost" href="/recipes">← <span data-t="recipes" data-inline></span></a>
+    </div>
+    <button id="langBtn" class="lang-btn" data-t-label="switch_lang">FI</button>
+  </header>
+
+  <main id="main">
+    <div class="title-row">
+      <h1 id="name"></h1>
+      <button type="button" id="star" class="star"></button>
+    </div>
+    <div class="badges" id="badges"></div>
+    <p id="desc" class="desc"></p>
+    <div class="actions-row">
+      <button type="button" id="cookBtn" class="primary">▶ <span data-t="start_cooking" data-inline></span></button>
+      <a class="btn" id="editLink" href="#">✎ <span data-t="edit" data-inline></span></a>
+      <span class="wake muted" id="wake" hidden>🔆 <span data-t="screen_on" data-inline></span></span>
+    </div>
+
+    <div class="cols">
+      <section class="panel" aria-labelledby="ingHead">
+        <div class="panel-head">
+          <h2 id="ingHead" data-t="ingredients"></h2>
+          <div class="scaler" role="group">
+            <button type="button" class="small icon" id="less" aria-label="−">−</button>
+            <label><input type="number" id="portions" min="0.5" max="100" step="0.5" inputmode="decimal">
+              <span data-t="for_portions" data-inline></span></label>
+            <button type="button" class="small icon" id="more" aria-label="+">+</button>
+          </div>
+        </div>
+        <ul class="items" id="items"></ul>
+        <button type="button" class="small ghost" id="resetTicks">↺ <span data-t="reset_ticks" data-inline></span></button>
+      </section>
+      <section class="panel" aria-labelledby="stepsHead">
+        <h2 id="stepsHead" data-t="steps"></h2>
+        <ol class="steps" id="steps"></ol>
+      </section>
+    </div>
+
+    <section class="panel" id="notesPanel" hidden>
+      <h2 data-t="notes"></h2>
+      <p id="notes" class="notes"></p>
+    </section>
+    <p class="muted small" id="source" hidden></p>
+  </main>
+</div>
+
+<!-- cooking: one step at a time, large text -->
+<div class="cook" id="cook" hidden role="dialog" aria-modal="true" aria-labelledby="cookStepNo">
+  <div class="cook-top">
+    <span id="cookStepNo" class="cook-no"></span>
+    <div class="row">
+      <button type="button" id="cookIngBtn" aria-expanded="false"><span data-t="ingredients" data-inline></span></button>
+      <button type="button" id="cookStop">✕ <span data-t="stop_cooking" data-inline></span></button>
+    </div>
+  </div>
+  <ul class="items cook-items" id="cookItems" hidden></ul>
+  <div class="cook-step" id="cookStep" aria-live="polite"></div>
+  <div class="cook-timers" id="cookTimers"></div>
+  <div class="cook-nav">
+    <button type="button" id="prevBtn">← <span data-t="prev" data-inline></span></button>
+    <button type="button" id="nextBtn" class="primary"><span data-t="next" data-inline></span> →</button>
+  </div>
+</div>
+
+<!-- running timers, shown on top of everything -->
+<div class="timers" id="timers" aria-live="polite"></div>
+
+<div class="scrim" id="scrim" hidden></div>
+<nav class="drawer" id="drawer" hidden aria-label="Menu">
+  <div class="drawer-head"><strong>Ruokalista</strong>
+    <button class="menu-btn" id="drawerClose" data-t-label="close">✕</button></div>
+  <a href="/recipes" data-t="recipes"></a>
+  <a href="/ingredients" data-t="ingredients"></a>
+  <a href="/settings" data-t="settings"></a>
+</nav>
+</body>
+</html>

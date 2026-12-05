@@ -1,0 +1,207 @@
+"""JSON API + static file server (standard library only)."""
+from __future__ import annotations
+
+import json
+import logging
+import mimetypes
+import re
+from email.utils import formatdate, parsedate_to_datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from . import vocab
+from datetime import date
+
+from .config import Config
+from .settings import Settings
+from .store import Store
+
+STATIC = Path(__file__).parent / "static"
+# the service worker and manifest are served from the root so they control the whole app
+PAGES = {
+    "/": "recipes/index.html", "/recipes": "recipes/index.html", "/recipes/new": "edit/index.html",
+    "/ingredients": "ingredients/index.html", "/settings": "settings/index.html",
+    "/sw.js": "sw.js", "/manifest.webmanifest": "manifest.webmanifest",
+}
+PAGE_PATTERNS = [
+    (re.compile(r"/recipes/\d+"), "recipe/index.html"),
+    (re.compile(r"/recipes/\d+/edit"), "edit/index.html"),
+]
+mimetypes.add_type("application/manifest+json", ".webmanifest")
+mimetypes.add_type("text/javascript", ".js")
+MAX_BODY = 1_000_000   # a long recipe is a few kB
+log = logging.getLogger("http")
+
+
+def _one(q: dict, key: str) -> str:
+    v = q.get(key)
+    if not v:
+        raise ValueError(f"{key} puuttuu / {key} is missing")
+    return v[0]
+
+
+class App:
+    def __init__(self, cfg: Config, store: Store, settings: Settings):
+        self.cfg, self.store, self.settings = cfg, store, settings
+
+    # ---------------- endpoints ----------------
+    def vocab(self, _q):
+        return vocab.as_json()
+
+    def ingredients(self, _q):
+        return {"ingredients": self.store.ingredients()}
+
+    def recipes(self, _q):
+        return {"recipes": self.store.recipes()}
+
+    def recipe(self, q):
+        return self.store.recipe(_one(q, "id"))
+
+    def save_ingredient(self, _q, body):
+        return self.store.save_ingredient(body)
+
+    def delete_ingredient(self, _q, body):
+        return self.store.delete_ingredient(body.get("id"))
+
+    def save_recipe(self, _q, body):
+        return self.store.save_recipe(body)
+
+    def delete_recipe(self, _q, body):
+        return self.store.delete_recipe(body.get("id"))
+
+    def favourite(self, _q, body):
+        return self.store.set_favourite(body.get("id"), body.get("favourite"))
+
+    def settings_page(self, _q):
+        return self.settings.page()
+
+    def save_settings(self, _q, body):
+        return self.settings.save(body)
+
+    def prefs(self, _q):
+        return self.settings.prefs()
+
+    def days(self, q):
+        try:
+            start = date.fromisoformat(q["from"][0]) if q.get("from") else self.settings.today()
+            n = int(q["days"][0]) if q.get("days") else 21
+        except ValueError:
+            raise ValueError("from=YYYY-MM-DD, days=1..120") from None
+        if not 1 <= n <= 120:
+            raise ValueError("days=1..120")
+        return self.settings.days(start, n)
+
+    ROUTES = {
+        "/api/vocab": "vocab", "/api/ingredients": "ingredients", "/api/recipes": "recipes",
+        "/api/recipe": "recipe", "/api/settings": "settings_page", "/api/prefs": "prefs", "/api/days": "days",
+    }
+    POST_ROUTES = {
+        "/api/ingredients/save": "save_ingredient", "/api/ingredients/delete": "delete_ingredient",
+        "/api/recipes/save": "save_recipe", "/api/recipes/delete": "delete_recipe",
+        "/api/recipes/favourite": "favourite", "/api/settings/save": "save_settings",
+    }
+
+
+def page_for(path: str) -> str | None:
+    if path in PAGES:
+        return PAGES[path]
+    for pattern, page in PAGE_PATTERNS:
+        if pattern.fullmatch(path):
+            return page
+    return None
+
+
+def make_handler(app: App):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "Ruokalista/1.0"
+
+        def log_message(self, fmt, *args):
+            log.debug("%s - %s", self.address_string(), fmt % args)
+
+        def _send(self, code, body: bytes, ctype: str, cache: str = "no-store", modified: str | None = None):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", cache)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            if modified:
+                self.send_header("Last-Modified", modified)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, code, obj):
+            self._send(code, json.dumps(obj, ensure_ascii=False).encode(), "application/json; charset=utf-8")
+
+        def _body(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > MAX_BODY:
+                raise ValueError("Liian suuri pyyntö / Request too large")
+            raw = self.rfile.read(n) if n else b""
+            try:
+                body = json.loads(raw) if raw.strip() else {}
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                raise ValueError("Pyyntö ei ole JSONia / Request body is not valid JSON") from None
+            if not isinstance(body, dict):
+                raise ValueError("Pyyntö ei ole JSON-olio / Request body must be a JSON object")
+            return body
+
+        def _dispatch(self, routes, post=False):
+            u = urlparse(self.path)
+            name = routes.get(u.path)
+            if not name:
+                return False
+            try:
+                q = parse_qs(u.query)
+                fn = getattr(app, name)
+                self._json(200, fn(q, self._body()) if post else fn(q))
+            except ValueError as e:
+                self._json(400, {"error": str(e)})
+            except Exception as e:
+                log.exception("api error")
+                self._json(500, {"error": f"{type(e).__name__}: {e}"})
+            return True
+
+        def do_GET(self):
+            if self._dispatch(app.ROUTES):
+                return
+            path = urlparse(self.path).path
+            rel = page_for(path)
+            if rel is None and path.startswith("/static/"):
+                rel = path.removeprefix("/static/")
+            f = (STATIC / rel).resolve() if rel else None
+            if f is None or STATIC.resolve() not in f.parents or not f.is_file():
+                return self._send(404, b"not found", "text/plain")
+            # "no-cache" makes the browser ask every time; Last-Modified lets us answer "unchanged"
+            # without sending the file again
+            mtime = int(f.stat().st_mtime)
+            since = self.headers.get("If-Modified-Since")
+            try:
+                if since and int(parsedate_to_datetime(since).timestamp()) >= mtime:
+                    self.send_response(304)
+                    self.send_header("Cache-Control", "no-cache")
+                    self.end_headers()
+                    return
+            except (TypeError, ValueError):
+                pass
+            ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+            if ctype.startswith("text/") or ctype.endswith(("javascript", "json")):
+                ctype += "; charset=utf-8"
+            self._send(200, f.read_bytes(), ctype, "no-cache", formatdate(mtime, usegmt=True))
+
+        def do_POST(self):
+            # JSON only: browsers can't send that cross-site without a CORS preflight (which we
+            # never answer), so a random web page can't change recipes on the home network.
+            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if ctype != "application/json":
+                return self._json(415, {"error": "Content-Type must be application/json"})
+            if not self._dispatch(app.POST_ROUTES, post=True):
+                self._send(404, b"not found", "text/plain")
+
+    return Handler
+
+
+def make_server(app: App) -> ThreadingHTTPServer:
+    httpd = ThreadingHTTPServer((app.cfg.host, app.cfg.port), make_handler(app))
+    httpd.daemon_threads = True
+    return httpd

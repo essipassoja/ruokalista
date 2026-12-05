@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ainesosat · Ruokalista</title>
+<link rel="icon" href="/static/icons/icon-192.png">
+<link rel="stylesheet" href="/static/base.css">
+<link rel="stylesheet" href="/static/ingredients/ingredients.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ruokalista">
+<meta name="theme-color" content="#f4f3f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121211" media="(prefers-color-scheme: dark)">
+<script src="/static/i18n.js" defer></script>
+<script src="/static/app.js" defer></script>
+<script src="/static/ingredients/ingredients.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <button class="menu-btn" id="menuBtn" data-t-label="open_menu" aria-controls="drawer" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+      </button>
+      <h1 data-t="ingredients"></h1>
+    </div>
+    <div class="row">
+      <button type="button" class="primary" id="addBtn">+ <span data-t="new_ingredient" data-inline></span></button>
+      <button id="langBtn" class="lang-btn" data-t-label="switch_lang">FI</button>
+    </div>
+  </header>
+
+  <div id="main">
+    <input type="search" id="q" class="bigsearch" data-t-ph="search_ingredients" autocomplete="off" enterkeyhint="search">
+    <div class="filters">
+      <button type="button" class="chip" id="fMissing" aria-pressed="false"><span data-t="missing_translation" data-inline></span></button>
+      <button type="button" class="chip" id="fFresh" aria-pressed="false">⏳ <span data-t="perishable" data-inline></span></button>
+      <button type="button" class="chip" id="fPantry" aria-pressed="false"><span data-t="pantry" data-inline></span></button>
+    </div>
+    <p class="count muted" id="count"></p>
+    <div id="list"></div>
+  </div>
+</div>
+
+<div class="scrim" id="scrim" hidden></div>
+<nav class="drawer" id="drawer" hidden aria-label="Menu">
+  <div class="drawer-head"><strong>Ruokalista</strong>
+    <button class="menu-btn" id="drawerClose" data-t-label="close">✕</button></div>
+  <a href="/recipes" data-t="recipes"></a>
+  <a href="/ingredients" data-t="ingredients"></a>
+  <a href="/settings" data-t="settings"></a>
+</nav>
+</body>
+</html>

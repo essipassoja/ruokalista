@@ -1,4 +1,5 @@
 data/
+import/
 __pycache__/
 *.pyc
 .venv/

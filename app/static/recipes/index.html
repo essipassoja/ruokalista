@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Reseptit · Ruokalista</title>
+<link rel="icon" href="/static/icons/icon-192.png">
+<link rel="stylesheet" href="/static/base.css">
+<link rel="stylesheet" href="/static/recipes/recipes.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ruokalista">
+<meta name="theme-color" content="#f4f3f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121211" media="(prefers-color-scheme: dark)">
+<script src="/static/i18n.js" defer></script>
+<script src="/static/app.js" defer></script>
+<script src="/static/recipes/recipes.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <button class="menu-btn" id="menuBtn" data-t-label="open_menu" aria-controls="drawer" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+      </button>
+      <h1 data-t="recipes"></h1>
+    </div>
+    <div class="row">
+      <a class="btn primary" href="/recipes/new">+ <span data-t="new_recipe" data-inline></span></a>
+      <button id="langBtn" class="lang-btn" data-t-label="switch_lang">FI</button>
+    </div>
+  </header>
+
+  <div id="main">
+    <div class="search-row">
+      <input type="search" id="q" data-t-ph="search_recipes" autocomplete="off" enterkeyhint="search">
+    </div>
+    <div class="filters" id="filters">
+      <div class="seg" id="catSeg" role="group"></div>
+      <button id="favBtn" class="chip" aria-pressed="false">★ <span data-t="favourites" data-inline></span></button>
+      <button id="moreBtn" class="chip" aria-expanded="false" aria-controls="more"><span data-t="filters" data-inline></span> ▾</button>
+    </div>
+    <div class="more" id="more" hidden>
+      <label class="field"><span data-t="day_type"></span><select id="fDay"></select></label>
+      <label class="field"><span data-t="season"></span><select id="fSeason"></select></label>
+      <label class="field"><span data-t="main_ingredient"></span><select id="fMain"></select></label>
+      <label class="check"><input type="checkbox" id="fFresh"><span data-t="perishable"></span></label>
+      <label class="check"><input type="checkbox" id="fKids"><span data-t="not_for_kids"></span></label>
+      <label class="check"><input type="checkbox" id="fMissing"><span data-t="missing_translation"></span></label>
+    </div>
+    <p class="count muted" id="count"></p>
+    <ul class="cards" id="list"></ul>
+  </div>
+</div>
+
+<div class="scrim" id="scrim" hidden></div>
+<nav class="drawer" id="drawer" hidden aria-label="Menu">
+  <div class="drawer-head"><strong>Ruokalista</strong>
+    <button class="menu-btn" id="drawerClose" data-t-label="close">✕</button></div>
+  <a href="/recipes" data-t="recipes"></a>
+  <a href="/ingredients" data-t="ingredients"></a>
+  <a href="/settings" data-t="settings"></a>
+</nav>
+</body>
+</html>
