@@ -22,7 +22,7 @@ from .store import Store
 STATIC = Path(__file__).parent / "static"
 # the service worker and manifest are served from the root so they control the whole app
 PAGES = {
-    "/": "recipes/index.html", "/recipes": "recipes/index.html", "/recipes/new": "edit/index.html",
+    "/": "today/index.html", "/recipes": "recipes/index.html", "/recipes/new": "edit/index.html",
     "/ingredients": "ingredients/index.html", "/settings": "settings/index.html", "/plan": "plan/index.html",
     "/groceries": "groceries/index.html",
     "/sw.js": "sw.js", "/manifest.webmanifest": "manifest.webmanifest",
@@ -31,6 +31,8 @@ PAGE_PATTERNS = [
     (re.compile(r"/recipes/\d+"), "recipe/index.html"),
     (re.compile(r"/recipes/\d+/edit"), "edit/index.html"),
 ]
+# read by other apps' pages on the home network (sahkovahti's front page shows today's menu)
+OPEN_ROUTES = {"/api/today"}
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 mimetypes.add_type("text/javascript", ".js")
 MAX_BODY = 1_000_000   # a long recipe is a few kB
@@ -113,6 +115,16 @@ class App:
             raise ValueError("Jakso alkaa lauantaina / A period starts on a Saturday")
         return self.planner.view_for(start)
 
+    def today(self, q):
+        try:
+            start = date.fromisoformat(q["from"][0]) if q.get("from") else self.settings.today()
+            n = int(q["days"][0]) if q.get("days") else 7
+        except ValueError:
+            raise ValueError("from=YYYY-MM-DD, days=1..31") from None
+        if not 1 <= n <= 31:
+            raise ValueError("days=1..31")
+        return self.planner.menu(start, n)
+
     def plan_candidates(self, q):
         return self.planner.candidates({k: v[0] for k, v in q.items()})
 
@@ -188,7 +200,7 @@ class App:
 
     ROUTES = {
         "/api/vocab": "vocab", "/api/ingredients": "ingredients", "/api/recipes": "recipes",
-        "/api/recipe": "recipe", "/api/settings": "settings_page", "/api/prefs": "prefs", "/api/days": "days", "/api/holidays": "food_holidays",
+        "/api/recipe": "recipe", "/api/settings": "settings_page", "/api/prefs": "prefs", "/api/days": "days", "/api/holidays": "food_holidays", "/api/today": "today",
         "/api/plan": "plan", "/api/plan/candidates": "plan_candidates",
         "/api/groceries": "grocery_list", "/api/groceries/regulars": "plan_regulars", "/api/regulars": "regulars",
     }
@@ -226,6 +238,8 @@ def make_handler(app: App):
 
         def _send(self, code, body: bytes, ctype: str, cache: str = "no-store", modified: str | None = None):
             self.send_response(code)
+            if urlparse(self.path).path in OPEN_ROUTES:
+                self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", cache)

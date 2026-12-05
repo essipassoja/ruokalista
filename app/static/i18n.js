@@ -320,6 +320,12 @@ const T = {
   holiday_name_fi: ["Nimi suomeksi, esim. Synttärit", "Name in Finnish, e.g. Synttärit"],
   holiday_name_en: ["Nimi englanniksi, esim. Birthday", "Name in English, e.g. Birthday"],
   every_year: ["Joka vuosi", "Every year"],
+  // today
+  today: ["Tänään", "Today"],
+  cook_today: ["Tehdään tänään", "Cook today"],
+  no_plan_day: ["Ei ruokalistaa", "No menu"],
+  no_plan_yet: ["Tälle viikolle ei ole vielä ruokalistaa.", "There's no menu for this week yet."],
+  from_menu: ["Ruokalistalta", "From the menu"],
   open_list: ["Avaa ostoslista", "Open the grocery list"],
 };
 

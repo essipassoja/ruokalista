@@ -50,7 +50,11 @@ gets learned along the way. The full plan is in [PLAN.md](PLAN.md).
   summer/winter and weekday/weekend rules and are only suggested during their holiday. "Order the ham" reminders
   show on the menu the chosen number of days before.
 
-Coming next: the extras (today's menu, photos, package sizes, import from a web address). See [PLAN.md](PLAN.md) § 12.
+- **Today** (`/`, the front page): today's lunch and dinner, what to cook today (also ahead for a later day, and
+  baking), and the coming days. A dish opens in the cooking view at the amount the menu says. The same is at
+  `/api/today`, which other apps on the home network may read (sahkovahti's front page could show it).
+
+Coming next: the rest of the extras (photos, package sizes, import from a web address). See [PLAN.md](PLAN.md) § 12.
 
 It runs with **only Python 3.11+, no packages to install** (on **Windows** also run `pip install tzdata`).
 
@@ -129,6 +133,7 @@ All JSON. Changes are `POST` with `Content-Type: application/json`.
 | `POST /api/settings/save` | `{"settings": {...}, "members": [...], "periods": [...], "food_holidays"?: [...]}`, all saved together |
 | `GET /api/days?from=YYYY-MM-DD&days=N` | weekday or weekend for each day, with the reason, and calendar status |
 | `GET /api/prefs` | default language and season mode (nothing secret) |
+| `GET /api/today?from=YYYY-MM-DD&days=N` | each day's meals and what's cooked, from the menus (open to other apps) |
 | `GET /api/plan?start=YYYY-MM-DD` | a period's plan (a Saturday; default: the current one), or the "who's home" defaults |
 | `GET /api/plan/candidates?plan=N&date=…&meal=…` | every recipe with what it would break on that meal |
 | `POST /api/plan/create` | `{"start", "attendance", "guests", "suggest": true}` |
@@ -172,7 +177,8 @@ app/
   server.py        HTTP server + JSON API (standard library)
   static/          the web pages (HTML/CSS/JS, no external libraries or build step)
     base.css, i18n.js, app.js     shared: colours, both languages, menu, search, ingredient dialog
-    recipes/       recipe list (the front page for now)
+    today/         today's menu (the front page)
+    recipes/       recipe list
     recipe/        one recipe and the cooking view
     edit/          recipe editor
     ingredients/   ingredient dictionary

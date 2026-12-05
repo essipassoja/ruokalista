@@ -377,6 +377,47 @@ class Planner:
             "defaults": self.default_attendance(fr, ctx["members"]),
         }
 
+    # ================================================================ today's menu
+    def menu(self, d0: date, n: int) -> dict:
+        """What's eaten and cooked on each of n days from d0, from whichever plans cover them: for the
+        Today page and for sahkovahti's front page."""
+        d1 = d0 + timedelta(days=n - 1)
+        rows = self.db.query("SELECT id FROM plans WHERE start BETWEEN ? AND ? ORDER BY start",
+                             ((d0 - timedelta(days=8)).isoformat(), d1.isoformat()))
+        days = {(d0 + timedelta(days=i)).isoformat(): {"date": (d0 + timedelta(days=i)).isoformat(), "meals": [], "cook": [],
+                                                         "plan": None} for i in range(n)}
+        for row in rows:
+            v = self.view(row["id"])
+            p = v["plan"]
+            by = {x["id"]: x for x in p["sessions"]}
+            for d in v["frame"]["days"]:
+                if d["date"] in days:
+                    days[d["date"]].update(plan={"id": p["id"], "status": p["status"], "start": v["frame"]["start"]},
+                                           type=d["type"], why_fi=d["fi"], why_en=d["en"])
+            for sl in p["slots"]:
+                if sl["date"] not in days:
+                    continue
+                dishes = []
+                for sid in sl["sessions"]:
+                    x = by[sid]
+                    first = x["slots"][0]
+                    dishes.append({"recipe_id": x["recipe_id"], "fi": x["recipe"]["name_fi"], "en": x["recipe"]["name_en"],
+                                   "leftovers": (first["date"], first["meal"]) != (sl["date"], sl["meal"]),
+                                   "cook_date": x["cook_date"], "scale": x["scale"], "holiday": x["holiday"]})
+                days[sl["date"]]["meals"].append({"meal": sl["meal"], "people": sl["people"], "dishes": dishes,
+                                                  "from_last_week": sl.get("from_last_week", False),
+                                                  "missing": bool(sl.get("warning"))})
+            for x in p["sessions"]:
+                if x["cook_date"] in days:
+                    first = x["slots"][0] if x["slots"] else None
+                    days[x["cook_date"]]["cook"].append({
+                        "recipe_id": x["recipe_id"], "fi": x["recipe"]["name_fi"], "en": x["recipe"]["name_en"],
+                        "category": x["recipe"]["category"], "scale": x["scale"],
+                        "for": first, "ahead": bool(first and first["date"] > x["cook_date"])})
+        for d in days.values():
+            d["meals"].sort(key=lambda m: MEALS.index(m["meal"]))
+        return {"today": self.settings.today().isoformat(), "days": list(days.values())}
+
     # ================================================================ holiday food
     def _holiday_view(self, ctx) -> list[dict]:
         """Each holiday in the period, with every recipe labelled for it and whether it's in the plan."""

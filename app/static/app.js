@@ -32,7 +32,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !drawer.hidden) set(false); });
   for (const a of drawer.querySelectorAll("a")) {
     const here = location.pathname === a.getAttribute("href") ||
-      (a.getAttribute("href") === "/recipes" && (location.pathname === "/" || location.pathname.startsWith("/recipes")));
+      (a.getAttribute("href") === "/recipes" && location.pathname.startsWith("/recipes"));
     if (here) a.setAttribute("aria-current", "page");
   }
 });

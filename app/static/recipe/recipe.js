@@ -240,7 +240,10 @@
       $("main").replaceChildren(h("p", { class: "empty" }, L.t("not_found")), h("p", { class: "empty muted" }, e.message));
       return;
     }
-    portions = Number(sessionStorage.getItem(PORTIONS)) || R.portions;
+    // opened from the menu: the amount it says ("cook ×1.25"), else what was chosen here last
+    const fromMenu = Number(new URLSearchParams(location.search).get("scale"));
+    portions = fromMenu > 0 && fromMenu <= 20 ? Math.round(R.portions * fromMenu * 100) / 100
+      : Number(sessionStorage.getItem(PORTIONS)) || R.portions;
     showOffline($("main"));
     render();
     keepAwake();

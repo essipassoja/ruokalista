@@ -1,0 +1,27 @@
+/* ---------- today ---------- */
+.today-page .wrap { max-width: 760px; }
+.today { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.today h2 { font-size: 22px; }
+.meals { display: grid; gap: 4px; }
+.meal-row { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); align-items: start; }
+.meal-row:first-child { border-top: 0; }
+.meal-row .mname { font-weight: 650; color: var(--text-2); font-size: 14px; }
+.meal-row.breakfast .mname { color: var(--fav); }
+.meal-row p { margin: 0; }
+.meal-row p.bad { color: var(--bad); font-weight: 600; }
+.dishes { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.dish { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dish > a { color: var(--text); text-decoration: none; font-weight: 650; }
+.dish > a:hover { text-decoration: underline; }
+.today .dish > a { font-size: 19px; }
+.dish.left { color: var(--text-2); }
+.dish.left > a { font-weight: 500; color: var(--text-2); }
+.dish .lbl { color: var(--muted); font-size: 14px; }
+.badge.scale { font-weight: 650; color: var(--text); }
+.badge.hol { color: var(--fav); }
+.cook { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); display: grid; gap: 6px; }
+.cook h3 { font-size: 15px; }
+.next { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 12px; margin-bottom: 16px; }
+.next .day { margin: 0; display: grid; gap: 6px; align-content: start; }
+.next .meal-row { grid-template-columns: 90px minmax(0, 1fr); padding: 5px 0; }
+.links { justify-content: center; }

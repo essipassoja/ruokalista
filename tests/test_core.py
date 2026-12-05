@@ -498,6 +498,21 @@ class HolidayFoodTest(PlannerTest):
         self.assertEqual(len(self.planner.create({"start": "2026-12-05", "suggest": False})["plan"]["reminders"]), 1)
         self.assertEqual(len(self.planner.create({"start": "2026-11-28", "suggest": False})["plan"]["reminders"]), 0)
 
+    def test_today_menu(self):
+        ham = self.recipe("Kinkku", keeps_days=5, cook_ahead=1, holidays={"joulu": "always"})
+        stew = self.recipe("Pata")
+        pid = self.planner.create({"start": self.XMAS.isoformat(), "suggest": False})["plan"]["id"]
+        self.planner.save_session({"plan_id": pid, "recipe_id": stew, "slots": [{"date": "2026-12-22", "meal": "dinner"}]})
+        m = self.planner.menu(date(2026, 12, 22), 4)
+        d22, d23, d24, d25 = m["days"]
+        self.assertEqual([x["meal"] for x in d22["meals"]], ["lunch", "dinner"])
+        self.assertEqual(d22["meals"][1]["dishes"][0]["recipe_id"], stew)
+        self.assertEqual(d23["meals"][0]["dishes"][0]["leftovers"], True)          # Tuesday's stew for Wednesday lunch
+        self.assertEqual([(c["recipe_id"], c["ahead"]) for c in d23["cook"]], [(ham, True)])   # the ham is made the day before
+        self.assertEqual(d24["meals"][-1]["dishes"][0]["recipe_id"], ham)
+        self.assertTrue(d25["meals"][0]["dishes"][0]["leftovers"])
+        self.assertEqual(self.planner.menu(date(2027, 3, 1), 2)["days"][0]["plan"], None)
+
     def test_only_on_its_holiday(self):
         self.many()
         xmas_stew = self.recipe("Joulupata", favourite=True, holidays={"joulu": "sometimes"})
@@ -765,6 +780,13 @@ class ServerTest(unittest.TestCase):
         code, body, _ = self.call("/api/regulars/save", {"text_fi": "Kahvi", "text_en": "Coffee", "every": "week"})
         self.assertEqual((code, json.loads(body)["regulars"][-1]["text_en"]), (200, "Coffee"))
         self.assertEqual(self.call("/api/groceries/tick", {"plan": 999, "key": "x"})[0], 400)
+
+    def test_today_api_is_open(self):
+        code, body, headers = self.call("/api/today?days=3")
+        self.assertEqual((code, len(json.loads(body)["days"])), (200, 3))
+        self.assertEqual(headers["Access-Control-Allow-Origin"], "*")             # sahkovahti's page reads it
+        self.assertIsNone(self.call("/api/plan")[2]["Access-Control-Allow-Origin"])
+        self.assertEqual(self.call("/api/today?days=99")[0], 400)
 
     def test_post_needs_json(self):
         code, _, _ = self.call("/api/recipes/delete", {"id": 1}, ctype="text/plain")
