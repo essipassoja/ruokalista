@@ -20,3 +20,4 @@
 .star { position: absolute; top: 8px; right: 8px; z-index: 1; border: 0; background: none; font-size: 24px; line-height: 1;
   color: var(--muted); min-height: 40px; min-width: 40px; justify-content: center; padding: 0; }
 .star.on { color: var(--fav); }
+.chip-select { font-size: 14px; padding: 6px 10px; border-radius: 999px; }

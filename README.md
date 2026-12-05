@@ -54,6 +54,10 @@ gets learned along the way. The full plan is in [PLAN.md](PLAN.md).
   baking), and the coming days. A dish opens in the cooking view at the amount the menu says. The same is at
   `/api/today`, which other apps on the home network may read (sahkovahti's front page could show it).
 
+- **History**: what we've cooked comes from the confirmed weeks: "cooked 3 times, last 12 Nov" on a recipe, and the
+  recipe list can be sorted by last cooked, most cooked or longest not cooked. Favourites (★) are suggested a bit
+  more often.
+
 Coming next: the rest of the extras (photos, package sizes, import from a web address). See [PLAN.md](PLAN.md) § 12.
 
 It runs with **only Python 3.11+, no packages to install** (on **Windows** also run `pip install tzdata`).

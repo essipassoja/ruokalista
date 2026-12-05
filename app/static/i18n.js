@@ -326,6 +326,13 @@ const T = {
   no_plan_day: ["Ei ruokalistaa", "No menu"],
   no_plan_yet: ["Tälle viikolle ei ole vielä ruokalistaa.", "There's no menu for this week yet."],
   from_menu: ["Ruokalistalta", "From the menu"],
+  // history
+  sort: ["Järjestys", "Order"],
+  sort_name: ["Nimen mukaan", "By name"],
+  sort_last: ["Viimeksi tehdyt", "Last cooked"],
+  sort_most: ["Useimmin tehdyt", "Most cooked"],
+  sort_longest: ["Pisimpään tekemättä", "Longest not cooked"],
+  cooked_times: ["Montako kertaa tehty, viimeksi", "Times cooked, last"],
   open_list: ["Avaa ostoslista", "Open the grocery list"],
 };
 

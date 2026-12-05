@@ -413,6 +413,16 @@ class PlannerTest(unittest.TestCase):
         v = self.planner.swap_session({"id": sid})
         self.assertNotEqual(next(s for s in v["plan"]["sessions"] if s["id"] == sid)["recipe_id"], fish)
 
+    def test_history(self):
+        stew = self.recipe("Pata")
+        pid = self.planner.create({"start": "2026-11-21", "suggest": False})["plan"]["id"]      # in the past
+        self.planner.save_session({"plan_id": pid, "recipe_id": stew, "slots": [{"date": "2026-11-22", "meal": "dinner"}]})
+        self.assertEqual(self.store.recipe(stew)["history"], [])                 # only confirmed weeks count
+        self.planner.set_status({"id": pid, "confirmed": True})
+        self.assertEqual(self.store.recipe(stew)["history"], ["2026-11-22"])
+        r = next(x for x in self.store.recipes() if x["id"] == stew)
+        self.assertEqual((r["cooked"], r["last_cooked"]), (1, "2026-11-22"))
+
     def test_people_and_day_type(self):
         self.many()
         v = self.planner.create({"start": self.START.isoformat()})
@@ -441,7 +451,7 @@ class HolidayFoodTest(PlannerTest):
     """Christmas 2026: 24.–26.12. is Thursday to Saturday, in the period that starts on Saturday 19.12."""
     XMAS = date(2026, 12, 19)
     test_frame = test_attendance_defaults = test_suggest_follows_the_rules = None
-    test_scale_kids_and_warnings = test_extra_run_and_swap_and_lock = test_people_and_day_type = None
+    test_scale_kids_and_warnings = test_extra_run_and_swap_and_lock = test_people_and_day_type = test_history = None
 
     def test_dates(self):
         from app import holidays
@@ -593,7 +603,7 @@ class GroceryTest(PlannerTest):
 
     # the planner's tests don't run twice
     test_frame = test_attendance_defaults = test_suggest_follows_the_rules = None
-    test_scale_kids_and_warnings = test_extra_run_and_swap_and_lock = test_people_and_day_type = None
+    test_scale_kids_and_warnings = test_extra_run_and_swap_and_lock = test_people_and_day_type = test_history = None
 
     def test_list_from_plan(self):
         stew = self.store.save_recipe({"name_fi": "Pata", "portions": 4, "keeps_days": 2, "items": [

@@ -138,6 +138,9 @@
     saveTicks(); renderSteps();
   }
 
+  const fiDate = (iso) => { const d = new Date(iso + "T12:00:00"); return `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}`; };
+  const enDate = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+
   function render() {
     document.title = `${L.text(R.name_fi, R.name_en)} · Ruokalista`;
     $("name").replaceChildren(L.bi(R.name_fi, R.name_en));
@@ -164,6 +167,9 @@
         return x ? h("span", { class: "badge hol" }, "✶ ", L.bi(x.fi, x.en, { inline: true }), " · ",
           L.t(mode === "always" ? "hol_always" : "hol_sometimes", { inline: true })) : null;
       }),
+      R.history?.length ? h("span", { class: "badge", title: R.history.slice(0, 12).map((d) => L.text(fiDate(d), enDate(d))).join(", ") },
+        "✓ ", L.bi(`Tehty ${R.history.length} ${R.history.length === 1 ? "kerran" : "kertaa"}, viimeksi ${fiDate(R.history[0])}`,
+          `Cooked ${R.history.length === 1 ? "once" : R.history.length + " times"}, last ${enDate(R.history[0])}`, { inline: true })) : null,
       R.cook_ahead ? h("span", { class: "badge" }, L.bi(`Tehdään ${R.cook_ahead} pv etukäteen`, `Made ${R.cook_ahead} day${R.cook_ahead > 1 ? "s" : ""} ahead`, { inline: true })) : null,
       R.order_days && (R.order_fi || R.order_en) ? h("span", { class: "badge" }, "📞 ", L.bi(R.order_fi, R.order_en, { inline: true }),
         ` (${R.order_days} ${L.tt("days_before")})`) : null,

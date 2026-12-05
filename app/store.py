@@ -15,6 +15,8 @@ MAX_NAME = 120
 MAX_TEXT = 4000
 MAX_ITEMS = 100
 MAX_STEPS = 60
+# sessions of confirmed weeks up to today: what we have cooked
+COOKED = "FROM sessions x JOIN plans p ON p.id=x.plan_id WHERE p.status='confirmed' AND x.cook_date <= date('now', 'localtime')"
 
 
 def fold(s: str) -> str:
@@ -156,6 +158,9 @@ class Store:
             "r.main_ingredient, r.prep_min, r.cook_min, r.favourite, r.updated, r.keeps_days, r.reheats, "
             "r.cook_ahead, r.order_days, r.order_fi, r.order_en, "
             "(SELECT group_concat(h.holiday || ':' || h.mode) FROM recipe_holidays h WHERE h.recipe_id=r.id) AS holidays, "
+            # what we've cooked: from confirmed weeks, up to today
+            "(SELECT count(DISTINCT x.cook_date) " + COOKED + " AND x.recipe_id=r.id) AS cooked, "
+            "(SELECT max(x.cook_date) " + COOKED + " AND x.recipe_id=r.id) AS last_cooked, "
             "EXISTS(SELECT 1 FROM recipe_items i JOIN ingredients g ON g.id=i.ingredient_id "
             "       WHERE i.recipe_id=r.id AND g.perishable) AS perishable, "
             "(SELECT group_concat(g.name_fi || '|' || g.name_en, '|') FROM recipe_items i "
@@ -189,6 +194,8 @@ class Store:
                                    (rec_id,))
         r["holidays"] = {h["holiday"]: h["mode"] for h in self.db.query(
             "SELECT holiday, mode FROM recipe_holidays WHERE recipe_id=?", (rec_id,))}
+        r["history"] = [x["cook_date"] for x in self.db.query(
+            "SELECT DISTINCT x.cook_date " + COOKED + " AND x.recipe_id=? ORDER BY x.cook_date DESC", (rec_id,))]
         return r
 
     def _check_recipe(self, d: dict) -> tuple[dict, list, list]:

@@ -1,7 +1,8 @@
 // Recipe list: search in both languages (names and ingredients), filters, favourites.
 (function () {
   const KEY = "ruokalista.recipeFilters";
-  const st = Object.assign({ q: "", cat: "all", fav: false, day: "", season: "", main: "", fresh: false, kids: false, missing: false },
+  const SORTS = ["name", "last", "most", "longest"];
+  const st = Object.assign({ q: "", cat: "all", fav: false, day: "", season: "", main: "", fresh: false, kids: false, missing: false, sort: "name" },
     JSON.parse(sessionStorage.getItem(KEY) || "{}"));
   let V, recipes = [];
 
@@ -23,6 +24,7 @@
     options($("fSeason"), V.seasons, st.season);
     options($("fMain"), V.main_ingredients, st.main);
     $("fFresh").checked = st.fresh; $("fKids").checked = st.kids; $("fMissing").checked = st.missing;
+    $("sort").replaceChildren(...SORTS.map((k) => h("option", { value: k, selected: st.sort === k }, L.both("sort_" + k))));
     const n = ["day", "season", "main"].filter((k) => st[k]).length + ["fresh", "kids", "missing"].filter((k) => st[k]).length;
     $("moreBtn").classList.toggle("on", n > 0);
   }
@@ -48,9 +50,19 @@
       out.push([score, r]);
     }
     const name = (r) => fold(L.text(r.name_fi, r.name_en));
-    out.sort((a, b) => b[0] - a[0] || name(a[1]).localeCompare(name(b[1]), L.main));
+    // when searching, the best match first; otherwise the chosen order (history: from confirmed weeks)
+    const by = {
+      name: () => 0,
+      last: (a, b) => (b.last_cooked || "").localeCompare(a.last_cooked || ""),
+      most: (a, b) => b.cooked - a.cooked,
+      longest: (a, b) => (a.last_cooked || "0").localeCompare(b.last_cooked || "0"),
+    }[st.sort] || (() => 0);
+    out.sort((a, b) => b[0] - a[0] || by(a[1], b[1]) || name(a[1]).localeCompare(name(b[1]), L.main));
     return out.map((x) => x[1]);
   }
+
+  const shortDate = (iso) => { const d = new Date(iso + "T12:00:00"); return L.main === "fi" ? `${d.getDate()}.${d.getMonth() + 1}.${String(d.getFullYear()).slice(2)}`
+    : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "2-digit" }); };
 
   function card(r) {
     const hl = highlighter(st.q);
@@ -61,7 +73,8 @@
       r.season !== "any" ? h("span", { class: "badge" }, label(V, "seasons", r.season, { inline: true })) : null,
       r.perishable ? h("span", { class: "badge fresh" }, "⏳ ", L.t("perishable", { inline: true })) : null,
       r.not_for_kids ? h("span", { class: "badge kids" }, L.t("not_for_kids", { inline: true })) : null,
-      time ? h("span", { class: "badge" }, `⏱ ${time} min`) : null);
+      time ? h("span", { class: "badge" }, `⏱ ${time} min`) : null,
+      r.cooked ? h("span", { class: "badge", title: L.both("cooked_times") }, `✓ ${r.cooked}× · ${shortDate(r.last_cooked)}`) : null);
     const star = h("button", { type: "button", class: "star" + (r.favourite ? " on" : ""), "aria-pressed": String(r.favourite),
       "aria-label": L.both("favourite"), title: L.both("favourite"),
       onclick: async () => {
@@ -110,6 +123,7 @@
     const bind = (id, key, prop = "value") => $(id).addEventListener("change", (e) => { st[key] = e.target[prop]; controls(); render(); });
     bind("fDay", "day"); bind("fSeason", "season"); bind("fMain", "main");
     bind("fFresh", "fresh", "checked"); bind("fKids", "kids", "checked"); bind("fMissing", "missing", "checked");
+    bind("sort", "sort");
     L.onChange(() => { if (V) { controls(); render(); } });
     load();
   });
