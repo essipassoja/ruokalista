@@ -85,8 +85,9 @@
       } }, r.favourite ? "★" : "☆");
     return h("li", { class: "card" },
       h("a", { href: `/recipes/${r.id}`, class: "card-link" },
-        h("h2", {}, L.bi(r.name_fi, r.name_en, { hl })),
-        !r.name_fi || !r.name_en ? h("span", { class: "badge" }, L.t("missing_translation", { inline: true })) : null),
+        r.cover ? h("img", { class: "thumb", src: r.cover, alt: "", loading: "lazy" }) : h("span", { class: "thumb none", "aria-hidden": "true" }, "🍽"),
+        h("span", { class: "ctext" }, h("h2", {}, L.bi(r.name_fi, r.name_en, { hl })),
+          !r.name_fi || !r.name_en ? h("span", { class: "badge" }, L.t("missing_translation", { inline: true })) : null)),
       badges, star);
   }
 

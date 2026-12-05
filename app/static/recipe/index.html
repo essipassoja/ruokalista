@@ -36,10 +36,12 @@
       <button type="button" id="star" class="star"></button>
     </div>
     <div class="badges" id="badges"></div>
+    <img id="hero" class="hero" alt="" hidden>
     <p id="desc" class="desc"></p>
     <div class="actions-row">
       <button type="button" id="cookBtn" class="primary">▶ <span data-t="start_cooking" data-inline></span></button>
       <a class="btn" id="editLink" href="#">✎ <span data-t="edit" data-inline></span></a>
+      <button type="button" class="photo-btn">📷 <span data-t="take_photo" data-inline></span></button>
       <span class="wake muted" id="wake" hidden>🔆 <span data-t="screen_on" data-inline></span></span>
     </div>
 
@@ -63,6 +65,19 @@
       </section>
     </div>
 
+    <section class="panel" id="photosPanel" hidden>
+      <div class="panel-head">
+        <h2 data-t="photos"></h2>
+        <div class="row">
+          <button type="button" class="small photo-btn">📷 <span data-t="take_photo" data-inline></span></button>
+          <button type="button" class="small" id="pickPhoto">🖼 <span data-t="choose_photo" data-inline></span></button>
+        </div>
+      </div>
+      <div class="gallery" id="gallery"></div>
+    </section>
+    <input type="file" id="camera" accept="image/*" capture="environment" hidden>
+    <input type="file" id="library" accept="image/*" hidden>
+
     <section class="panel" id="notesPanel" hidden>
       <h2 data-t="notes"></h2>
       <p id="notes" class="notes"></p>
@@ -76,6 +91,7 @@
   <div class="cook-top">
     <span id="cookStepNo" class="cook-no"></span>
     <div class="row">
+      <button type="button" class="photo-btn icon" data-t-label="take_photo">📷</button>
       <button type="button" id="cookIngBtn" aria-expanded="false"><span data-t="ingredients" data-inline></span></button>
       <button type="button" id="cookStop">✕ <span data-t="stop_cooking" data-inline></span></button>
     </div>

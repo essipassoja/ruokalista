@@ -341,7 +341,7 @@ class Planner:
                 "window": chk["window"], "warnings": chk["warnings"],
                 "recipe": {k: r[k] for k in ("name_fi", "name_en", "category", "portions", "perishable", "not_for_kids",
                                               "reheats", "keeps_days", "main_ingredient", "favourite", "day_type", "season",
-                                              "cook_ahead")},
+                                              "cook_ahead", "cover")},
             })
         slots, warnings = [], []
         first = self.slots_of(fr)[0] if self.slots_of(fr) else None

@@ -714,8 +714,10 @@ class GroceryTest(PlannerTest):
 class ServerTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        import tempfile
         cls.store = new_store()
-        cfg = Config(host="127.0.0.1", port=0)
+        cls.tmp = tempfile.TemporaryDirectory()
+        cfg = Config(host="127.0.0.1", port=0, db_path=Path(cls.tmp.name) / "test.db")   # photos go next to it
         cls.httpd = make_server(App(cfg, cls.store, Settings(cls.store.db, cfg.tz)))
         cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
         threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
@@ -723,9 +725,11 @@ class ServerTest(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.httpd.shutdown()
+        cls.httpd.server_close()
+        cls.tmp.cleanup()
 
     def call(self, path, body=None, ctype="application/json"):
-        data = None if body is None else json.dumps(body).encode()
+        data = None if body is None else body if isinstance(body, bytes) else json.dumps(body).encode()
         req = urllib.request.Request(self.base + path, data=data, headers={"Content-Type": ctype} if data else {})
         try:
             with urllib.request.urlopen(req) as r:
@@ -797,6 +801,34 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(headers["Access-Control-Allow-Origin"], "*")             # sahkovahti's page reads it
         self.assertIsNone(self.call("/api/plan")[2]["Access-Control-Allow-Origin"])
         self.assertEqual(self.call("/api/today?days=99")[0], 400)
+
+    def test_photos(self):
+        rid = json.loads(self.call("/api/recipes/save", {"name_fi": "Kuvaresepti", "portions": 2, "keeps_days": 1})[1])["id"]
+        jpeg = bytes([0xFF, 0xD8, 0xFF, 0xE0]) + b"x" * 1000
+        code, body, _ = self.call(f"/api/photos/upload?recipe={rid}&taken=2026-12-05", jpeg, ctype="image/jpeg")
+        self.assertEqual(code, 200, body)
+        first = json.loads(body)["photos"][0]
+        self.assertTrue(first["cover"])                                       # the first one is the cover
+        code, body, headers = self.call(first["url"])
+        self.assertEqual((code, body, headers["Content-Type"]), (200, jpeg, "image/jpeg"))
+        second = json.loads(self.call(f"/api/photos/upload?recipe={rid}", jpeg, ctype="image/jpeg")[1])["photos"]
+        new = next(p for p in second if not p["cover"])
+        photos = json.loads(self.call("/api/photos/cover", {"id": new["id"]})[1])["photos"]
+        self.assertEqual([p["id"] for p in photos if p["cover"]], [new["id"]])
+        r = next(x for x in json.loads(self.call("/api/recipes")[1])["recipes"] if x["id"] == rid)
+        self.assertEqual(r["cover"], new["url"])
+        # deleting the cover: the other one becomes the cover, and the file is gone from the disk
+        photos = json.loads(self.call("/api/photos/delete", {"id": new["id"]})[1])["photos"]
+        self.assertEqual([(p["id"], p["cover"]) for p in photos], [(first["id"], True)])
+        self.assertEqual(self.call(new["url"])[0], 404)
+        # not a JPEG, the wrong type, a made-up file name
+        self.assertEqual(self.call(f"/api/photos/upload?recipe={rid}", b"GIF89a", ctype="image/jpeg")[0], 400)
+        self.assertEqual(self.call(f"/api/photos/upload?recipe={rid}", jpeg, ctype="application/json")[0], 415)
+        self.assertEqual(self.call("/photos/../test.db")[0], 404)
+        # deleting the recipe deletes its photos' files
+        self.call("/api/recipes/delete", {"id": rid})
+        self.assertEqual(self.call(first["url"])[0], 404)
+        self.assertEqual(list((Path(self.tmp.name) / "photos").iterdir()), [])
 
     def test_post_needs_json(self):
         code, _, _ = self.call("/api/recipes/delete", {"id": 1}, ctype="text/plain")

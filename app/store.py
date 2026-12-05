@@ -161,6 +161,7 @@ class Store:
             # what we've cooked: from confirmed weeks, up to today
             "(SELECT count(DISTINCT x.cook_date) " + COOKED + " AND x.recipe_id=r.id) AS cooked, "
             "(SELECT max(x.cook_date) " + COOKED + " AND x.recipe_id=r.id) AS last_cooked, "
+            "(SELECT '/photos/' || f.file FROM photos f WHERE f.recipe_id=r.id AND f.cover) AS cover, "
             "EXISTS(SELECT 1 FROM recipe_items i JOIN ingredients g ON g.id=i.ingredient_id "
             "       WHERE i.recipe_id=r.id AND g.perishable) AS perishable, "
             "(SELECT group_concat(g.name_fi || '|' || g.name_en, '|') FROM recipe_items i "
@@ -194,6 +195,10 @@ class Store:
                                    (rec_id,))
         r["holidays"] = {h["holiday"]: h["mode"] for h in self.db.query(
             "SELECT holiday, mode FROM recipe_holidays WHERE recipe_id=?", (rec_id,))}
+        r["photos"] = self.db.query("SELECT id, '/photos/' || file AS url, taken, cover FROM photos WHERE recipe_id=? "
+                                    "ORDER BY cover DESC, taken DESC, id DESC", (rec_id,))
+        for p in r["photos"]:
+            p["cover"] = bool(p["cover"])
         r["history"] = [x["cook_date"] for x in self.db.query(
             "SELECT DISTINCT x.cook_date " + COOKED + " AND x.recipe_id=? ORDER BY x.cook_date DESC", (rec_id,))]
         return r

@@ -227,6 +227,7 @@
     }
     const food = r.category === "food";
     return h("div", { class: "sess cook" + (s.locked ? " locked" : "") },
+      r.cover ? h("img", { class: "sthumb", src: r.cover, alt: "", loading: "lazy" }) : null,
       h("div", { class: "sname" },
         h("a", { href: `/recipes/${s.recipe_id}` }, recipeName(r)),
         h("div", { class: "badges" },

@@ -15,6 +15,7 @@ from datetime import date
 from . import vocab
 from .config import Config
 from .groceries import Groceries
+from .photos import Photos
 from .planner import Planner
 from .settings import Settings
 from .store import Store
@@ -36,6 +37,7 @@ OPEN_ROUTES = {"/api/today"}
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 mimetypes.add_type("text/javascript", ".js")
 MAX_BODY = 1_000_000   # a long recipe is a few kB
+MAX_PHOTO = 8_000_000
 log = logging.getLogger("http")
 
 
@@ -51,6 +53,7 @@ class App:
         self.cfg, self.store, self.settings = cfg, store, settings
         self.planner = planner or Planner(store.db, store, settings)
         self.groceries = Groceries(store.db, store, settings, self.planner)
+        self.photos = Photos(store.db, Path(cfg.db_path).parent / "photos")
 
     # ---------------- endpoints ----------------
     def vocab(self, _q):
@@ -75,7 +78,17 @@ class App:
         return self.store.save_recipe(body)
 
     def delete_recipe(self, _q, body):
+        self.photos.delete_recipe(body.get("id"))
         return self.store.delete_recipe(body.get("id"))
+
+    def photo_upload(self, q, data: bytes):
+        return self.photos.add(_one(q, "recipe"), data, q["taken"][0] if q.get("taken") else None)
+
+    def photo_cover(self, _q, body):
+        return self.photos.set_cover(body.get("id"))
+
+    def photo_delete(self, _q, body):
+        return self.photos.delete(body.get("id"))
 
     def favourite(self, _q, body):
         return self.store.set_favourite(body.get("id"), body.get("favourite"))
@@ -212,7 +225,7 @@ class App:
         "/api/plan/people": "plan_people", "/api/plan/status": "plan_status", "/api/plan/day": "plan_day",
         "/api/plan/session/save": "session_save", "/api/plan/session/delete": "session_delete",
         "/api/plan/session/lock": "session_lock", "/api/plan/session/swap": "session_swap",
-        "/api/plan/holiday": "plan_holiday",
+        "/api/plan/holiday": "plan_holiday", "/api/photos/cover": "photo_cover", "/api/photos/delete": "photo_delete",
         "/api/groceries/add": "grocery_add", "/api/groceries/remove": "grocery_remove", "/api/groceries/link": "grocery_link",
         "/api/groceries/tick": "grocery_tick", "/api/groceries/untick": "grocery_untick",
         "/api/groceries/order": "grocery_order", "/api/groceries/regulars/set": "plan_set_regulars",
@@ -285,6 +298,8 @@ def make_handler(app: App):
             if self._dispatch(app.ROUTES):
                 return
             path = urlparse(self.path).path
+            if path.startswith("/photos/"):
+                return self._photo(path.removeprefix("/photos/"))
             rel = page_for(path)
             if rel is None and path.startswith("/static/"):
                 rel = path.removeprefix("/static/")
@@ -308,10 +323,35 @@ def make_handler(app: App):
                 ctype += "; charset=utf-8"
             self._send(200, f.read_bytes(), ctype, "no-cache", formatdate(mtime, usegmt=True))
 
+        def _photo_upload(self):
+            """A photo is sent as the JPEG itself (image/jpeg needs a CORS preflight too)."""
+            u = urlparse(self.path)
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                if not 0 < n <= MAX_PHOTO:
+                    raise ValueError("Kuva puuttuu tai on liian suuri / The photo is missing or too large")
+                self._json(200, app.photo_upload(parse_qs(u.query), self.rfile.read(n)))
+            except ValueError as e:
+                self._json(400, {"error": str(e)})
+            except Exception as e:
+                log.exception("photo upload")
+                self._json(500, {"error": f"{type(e).__name__}: {e}"})
+
+        def _photo(self, name: str):
+            f = app.photos.path(name)
+            if f is None or not f.is_file():
+                return self._send(404, b"not found", "text/plain")
+            # a photo's name never changes and is never reused: it can be kept for good
+            self._send(200, f.read_bytes(), "image/jpeg", "public, max-age=31536000, immutable")
+
         def do_POST(self):
             # JSON only: browsers can't send that cross-site without a CORS preflight (which we
             # never answer), so a random web page can't change recipes on the home network.
             ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if urlparse(self.path).path == "/api/photos/upload":
+                if ctype != "image/jpeg":
+                    return self._json(415, {"error": "Content-Type must be image/jpeg"})
+                return self._photo_upload()
             if ctype != "application/json":
                 return self._json(415, {"error": "Content-Type must be application/json"})
             if not self._dispatch(app.POST_ROUTES, post=True):

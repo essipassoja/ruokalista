@@ -64,3 +64,13 @@ body.cooking { overflow: hidden; }
 .timer.done { background: var(--bad); color: #fff; border-color: var(--bad); animation: pulse 1s infinite alternate; }
 .timer.done .alt { color: #fff; }
 @keyframes pulse { to { opacity: .75; } }
+
+/* our own photos */
+.hero { display: block; width: 100%; max-height: 340px; object-fit: cover; border-radius: var(--radius); margin: 12px 0 4px; }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.photo { margin: 0; display: grid; gap: 4px; }
+.photo img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; display: block; border: 2px solid transparent; }
+.photo.cover img { border-color: var(--fav); }
+.photo figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 13px; }
+.photo figcaption .icon { margin-left: auto; min-width: 32px; min-height: 32px; }
+.cook-top .photo-btn { min-width: 46px; font-size: 20px; }

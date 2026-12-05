@@ -333,6 +333,16 @@ const T = {
   sort_most: ["Useimmin tehdyt", "Most cooked"],
   sort_longest: ["Pisimpään tekemättä", "Longest not cooked"],
   cooked_times: ["Montako kertaa tehty, viimeksi", "Times cooked, last"],
+  // photos
+  photos: ["Kuvat", "Photos"],
+  take_photo: ["Ota kuva", "Take a photo"],
+  choose_photo: ["Valitse kuva", "Choose a photo"],
+  photo_saving: ["Tallennetaan kuvaa…", "Saving the photo…"],
+  photo_saved: ["Kuva tallennettu", "Photo saved"],
+  cover: ["Kansikuva", "Cover"],
+  make_cover: ["Kansikuvaksi", "Make cover"],
+  delete_photo_q: ["Poistetaanko kuva?", "Delete this photo?"],
+  no_photos: ["Ei vielä kuvia. Ota kuva, kun ruoka on valmis!", "No photos yet. Take one when the food is ready!"],
   open_list: ["Avaa ostoslista", "Open the grocery list"],
 };
 

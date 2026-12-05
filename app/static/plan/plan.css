@@ -103,3 +103,4 @@ dialog.picker form { max-height: calc(90vh - 40px); grid-template-rows: auto aut
 .check.muted { color: var(--muted); }
 .reminders li.due strong { color: var(--fresh); }
 .badge.hol { color: var(--fav); border-color: color-mix(in srgb, var(--fav) 45%, transparent); }
+.sthumb { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; flex: none; }

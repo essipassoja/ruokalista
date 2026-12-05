@@ -176,6 +176,18 @@ MIGRATIONS = [
     ALTER TABLE recipes ADD COLUMN order_en TEXT NOT NULL DEFAULT '';
     ALTER TABLE sessions ADD COLUMN holiday TEXT;                           -- added as this holiday's food
     """,
+    # 6: our own photos (the files are in data/photos/)
+    """
+    CREATE TABLE photos (
+        id         INTEGER PRIMARY KEY,
+        recipe_id  INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+        file       TEXT NOT NULL UNIQUE,
+        taken      TEXT NOT NULL,                    -- the day it was cooked
+        cover      INTEGER NOT NULL DEFAULT 0,       -- shown in the recipe list and the planner
+        created    TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX photos_recipe ON photos(recipe_id);
+    """,
 ]
 
 

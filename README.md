@@ -58,7 +58,12 @@ gets learned along the way. The full plan is in [PLAN.md](PLAN.md).
   recipe list can be sorted by last cooked, most cooked or longest not cooked. Favourites (★) are suggested a bit
   more often.
 
-Coming next: the rest of the extras (photos, package sizes, import from a web address). See [PLAN.md](PLAN.md) § 12.
+- **Our own photos**: 📷 on a recipe and in the cooking view opens the phone's camera (or choose one from the
+  phone's photos). The phone makes the photo about 1600 px before sending, so each is a few hundred kB. One photo is
+  the cover, shown in the recipe list and the planner. Photos are files in `data/photos/`; deleting one deletes the
+  file. The app never fetches pictures from anywhere else.
+
+Coming next: the rest of the extras (package sizes, import from a web address). See [PLAN.md](PLAN.md) § 12.
 
 It runs with **only Python 3.11+, no packages to install** (on **Windows** also run `pip install tzdata`).
 
@@ -113,7 +118,7 @@ ssh pi@raspberrypi sudo systemctl restart ruokalista
 
 ## Backups
 
-Everything is in `data/` (the database; later also our photos). Copy that folder to back up, e.g.
+Everything is in `data/`: the database and our photos (`data/photos/`). Copy that folder to back up, e.g.
 `sqlite3 data/ruokalista.db ".backup ruokalista-backup.db"` while the app is running.
 
 ## API
@@ -137,6 +142,9 @@ All JSON. Changes are `POST` with `Content-Type: application/json`.
 | `POST /api/settings/save` | `{"settings": {...}, "members": [...], "periods": [...], "food_holidays"?: [...]}`, all saved together |
 | `GET /api/days?from=YYYY-MM-DD&days=N` | weekday or weekend for each day, with the reason, and calendar status |
 | `GET /api/prefs` | default language and season mode (nothing secret) |
+| `POST /api/photos/upload?recipe=N&taken=YYYY-MM-DD` | the photo itself, `Content-Type: image/jpeg` |
+| `POST /api/photos/cover`, `…/delete` | `{"id"}` |
+| `GET /photos/<file>.jpg` | a photo |
 | `GET /api/today?from=YYYY-MM-DD&days=N` | each day's meals and what's cooked, from the menus (open to other apps) |
 | `GET /api/plan?start=YYYY-MM-DD` | a period's plan (a Saturday; default: the current one), or the "who's home" defaults |
 | `GET /api/plan/candidates?plan=N&date=…&meal=…` | every recipe with what it would break on that meal |
@@ -173,6 +181,7 @@ app/
   settings.py      settings, family members, holiday periods; weekday or weekend for each day
   planner.py       the weekly menu: who eats, cooking sessions and leftovers, the rules, suggesting
   groceries.py     the grocery list: adding amounts up, units, regular and own items, ticks
+  photos.py        our own photos, as files next to the database
   holidays.py      Finnish public holidays and holiday food dates for any year
   holiday_food.py  holidays with their own food: built-in and our own, holiday meals
   ical.py          calendars from iCal addresses (copied from sahkovahti)

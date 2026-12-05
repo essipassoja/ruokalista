@@ -182,6 +182,7 @@
     renderItems($("items"));
     renderItems($("cookItems"));
     renderSteps();
+    drawPhotos();
     $("notesPanel").hidden = !R.notes;
     $("notes").textContent = R.notes;
     const src = $("source");
@@ -202,6 +203,60 @@
     $("portions").value = p;
     renderItems($("items"));
     renderItems($("cookItems"));
+  }
+
+  // ---------------- our own photos ----------------
+  /** The phone's photo made smaller before sending: about 1600 px on the long side, JPEG. */
+  async function shrink(file) {
+    let src = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(() => null);
+    if (!src) {
+      src = new Image();
+      src.src = URL.createObjectURL(file);
+      await src.decode();
+    }
+    const w = src.width || src.naturalWidth, hh = src.height || src.naturalHeight;
+    const k = Math.min(1, 1600 / Math.max(w, hh));
+    const c = document.createElement("canvas");
+    c.width = Math.round(w * k);
+    c.height = Math.round(hh * k);
+    c.getContext("2d").drawImage(src, 0, 0, c.width, c.height);
+    return new Promise((ok, fail) => c.toBlob((b) => (b ? ok(b) : fail(new Error("JPEG"))), "image/jpeg", 0.82));
+  }
+
+  async function upload(file) {
+    if (!file) return;
+    toast(L.both("photo_saving"));
+    try {
+      const blob = await shrink(file);
+      const taken = new Date().toLocaleDateString("sv-SE");        // today, YYYY-MM-DD
+      const r = await fetch(`/api/photos/upload?recipe=${R.id}&taken=${taken}`, { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: blob });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
+      R.photos = d.photos;
+      drawPhotos();
+      toast(L.both("photo_saved"));
+    } catch (e) { toast(e.message, true); }
+  }
+
+  async function photoAction(url, body) {
+    try { R.photos = (await api.post(url, body)).photos; drawPhotos(); } catch (e) { toast(e.message, true); }
+  }
+
+  function drawPhotos() {
+    const photos = R.photos || [];
+    const cover = photos.find((p) => p.cover);
+    $("hero").hidden = !cover;
+    if (cover) $("hero").src = cover.url;
+    $("photosPanel").hidden = false;
+    const day = (iso) => new Date(iso + "T12:00:00").toLocaleDateString(L.main === "fi" ? "fi-FI" : "en-GB", { day: "numeric", month: "short", year: "numeric" });
+    $("gallery").replaceChildren(...(photos.length ? photos.map((p) => h("figure", { class: "photo" + (p.cover ? " cover" : "") },
+      h("a", { href: p.url, target: "_blank", rel: "noopener" }, h("img", { src: p.url, alt: L.text(R.name_fi, R.name_en), loading: "lazy" })),
+      h("figcaption", {}, h("span", { class: "muted" }, day(p.taken)),
+        p.cover ? h("span", { class: "badge" }, "★ ", L.t("cover", { inline: true }))
+          : h("button", { type: "button", class: "small ghost", onclick: () => photoAction("/api/photos/cover", { id: p.id }) }, L.t("make_cover", { inline: true })),
+        h("button", { type: "button", class: "small ghost danger icon", "aria-label": L.both("delete"), title: L.both("delete"),
+          onclick: () => { if (confirm(L.both("delete_photo_q"))) photoAction("/api/photos/delete", { id: p.id }); } }, "✕"))))
+      : [h("p", { class: "muted" }, L.t("no_photos"))]));
   }
 
   // ---------------- cooking view ----------------
@@ -266,6 +321,9 @@
       catch (e) { toast(e.message, true); }
     };
     $("cookBtn").onclick = () => openCook(true);
+    document.querySelectorAll(".photo-btn").forEach((b) => { b.onclick = () => $("camera").click(); });
+    $("pickPhoto").onclick = () => $("library").click();
+    for (const id of ["camera", "library"]) $(id).addEventListener("change", (e) => { upload(e.target.files[0]); e.target.value = ""; });
     $("cookStop").onclick = () => openCook(false);
     $("prevBtn").onclick = () => go(-1);
     $("nextBtn").onclick = () => go(1);
