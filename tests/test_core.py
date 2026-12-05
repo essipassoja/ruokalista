@@ -163,6 +163,11 @@ class RecipeTest(unittest.TestCase):
                                 "keeps_days": 3, "items": [{"ingredient_id": self.milk, "amount": 1, "unit": "l"}]})
         self.assertEqual(r["category"], "drink")
 
+    def test_preserve(self):
+        r = self.s.save_recipe({"name_fi": "Etikkapunajuuret", "name_en": "Pickled beetroot", "category": "preserve", "keeps_days": 0,
+                                "portions": 4, "items": [{"ingredient_id": self.milk, "amount": 1, "unit": "l"}]})
+        self.assertEqual(r["category"], "preserve")
+
     def test_favourite_and_delete(self):
         r = self.s.save_recipe(self.porridge())
         self.s.set_favourite(r["id"], True)

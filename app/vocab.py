@@ -11,6 +11,7 @@ CATEGORIES = [
     ("breakfast", "Aamiainen", "Breakfast"),
     ("baked", "Leivonnainen", "Baked goods"),
     ("drink", "Juoma", "Drink"),
+    ("preserve", "Säilöntä", "Preserving"),
 ]
 DAY_TYPES = [
     ("weekday", "Arkiruoka", "Weekday"),

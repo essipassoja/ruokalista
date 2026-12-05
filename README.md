@@ -6,7 +6,7 @@ gets learned along the way. The full plan is in [PLAN.md](PLAN.md).
 **What works now (version 1):**
 
 - **Recipes**: add, edit, search and browse; name, description, ingredients and steps in both languages;
-  category (food / breakfast / baked goods / drink), weekday or weekend food, season, main ingredient, how long
+  category (food / breakfast / baked goods / drink / preserving), weekday or weekend food, season, main ingredient, how long
   leftovers keep, whether it reheats well, "not for kids", favourites
 - **Ingredient dictionary**: every ingredient once, in both languages, with its store section, the unit we
   buy it in, "spoils easily" and "always at home". A recipe counts as perishable when any of its ingredients does.

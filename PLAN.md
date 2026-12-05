@@ -37,7 +37,7 @@ Same as [sahkovahti](https://github.com/essipassoja/sahkovahti):
 | Field | Notes |
 |---|---|
 | Name, description (FI + EN) | |
-| Category | **Food**, **Breakfast**, **Baked goods** or **Drink** |
+| Category | **Food**, **Breakfast**, **Baked goods**, **Drink** or **Preserving** (garden harvest: pickles, jams, juices…) |
 | Day type (food only) | **Weekday**, **Weekend** or **Either** |
 | Season (food only) | **Summer**, **Winter** or **Any** |
 | Portions | how many adult portions the recipe as written makes |
@@ -173,7 +173,7 @@ Planning starts with one short question before any suggestion:
 2. Weekday-type recipes on weekday days, weekend-type recipes on weekend days, *Either* anywhere.
 3. A perishable session is cooked **at most N days after the shopping trip** its ingredients come from
    (setting, default 2: with a Saturday shop that is Sat, Sun, Mon).
-4. Baked goods, drinks and breakfasts are never picked automatically (holiday baking, drinks and breakfasts are
+4. Baked goods, drinks, preserving and breakfasts are never picked automatically (holiday baking, drinks and breakfasts are
    the exceptions, see below).
 5. A recipe with a holiday label is only suggested during that holiday (it can still be added by hand at any time).
 
@@ -239,6 +239,9 @@ on a Sunday.
 - Change a day's type
 - **+ Add baking**: on a chosen day or "sometime this week"
 - **+ Add drink**: e.g. smoothies or glögi, on a chosen day or "sometime this week"
+- **+ Add preserving**: for harvest weeks, e.g. pickled beetroot when the beetroot is ready; the produce comes from
+  our garden, so only what we buy (vinegar, sugar, jar lids…) goes onto the grocery list. Preserving recipes are
+  used about once a year, so they are only offered here, never suggested
 - **+ Add breakfast**: on a chosen day
 - Breaking a rule shows a warning but is allowed
 - **Confirm week**, which creates the grocery list
