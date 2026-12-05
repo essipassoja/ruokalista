@@ -22,7 +22,15 @@ gets learned along the way. The full plan is in [PLAN.md](PLAN.md).
   holiday periods, Google Calendar days off, store section order, and the main language for new devices.
   A preview shows the coming four weeks as weekday or weekend days, and why.
 
-Coming next, in this order: the weekly planner, the grocery list, holiday food.
+- **Weekly menu** (`/plan`): starts with "which days are you home for lunch?" (ticked from the usual days),
+  dinners away and guests, then suggests the week: the rules first (summer/winter, weekday/weekend food, food that
+  spoils easily cooked at most N days after a shopping trip, at most one "not for kids" dish with Piltti for the
+  toddler), then variety, favourites and nothing cooked in the last weeks. Every dinner's leftovers cover the next
+  lunch; amounts are scaled to who eats ("cook ×1.25"). Lock, swap, choose yourself, move, change which meals a dish
+  covers, switch a day between weekday and weekend, add breakfasts, baking, drinks and preserving, and confirm the
+  week. Fresh food cooked late in the week goes on an **extra run** list. Gaps and broken rules are shown, not hidden.
+
+Coming next, in this order: the grocery list, holiday food.
 See [PLAN.md](PLAN.md) § 12.
 
 It runs with **only Python 3.11+, no packages to install** (on **Windows** also run `pip install tzdata`).
@@ -100,6 +108,16 @@ All JSON. Changes are `POST` with `Content-Type: application/json`.
 | `POST /api/settings/save` | `{"settings": {...}, "members": [...], "periods": [...]}`, all saved together |
 | `GET /api/days?from=YYYY-MM-DD&days=N` | weekday or weekend for each day, with the reason, and calendar status |
 | `GET /api/prefs` | default language and season mode (nothing secret) |
+| `GET /api/plan?start=YYYY-MM-DD` | a period's plan (a Saturday; default: the current one), or the "who's home" defaults |
+| `GET /api/plan/candidates?plan=N&date=…&meal=…` | every recipe with what it would break on that meal |
+| `POST /api/plan/create` | `{"start", "attendance", "guests", "suggest": true}` |
+| `POST /api/plan/suggest` | `{"id"}`: fill the week again; locked and hand-chosen dishes stay |
+| `POST /api/plan/people` | `{"id", "attendance", "guests"}` |
+| `POST /api/plan/day` | `{"plan_id", "date", "type": "weekday" \| "weekend" \| null}` |
+| `POST /api/plan/status` | `{"id", "confirmed": true}` |
+| `POST /api/plan/delete` | `{"id"}` |
+| `POST /api/plan/session/save` | add or change a dish: `{"id"?, "plan_id", "recipe_id", "cook_date", "slots": [{"date", "meal"}], "scale"?}` |
+| `POST /api/plan/session/lock`, `…/swap`, `…/delete` | `{"id", "locked"?}` |
 
 The Settings page has no password, like the rest of the app, and holds the secret calendar address:
 another reason never to open the port to the internet.
@@ -115,6 +133,7 @@ app/
   db.py            SQLite storage; the schema grows in numbered steps, applied on start-up
   store.py         recipes and ingredients: checking and saving
   settings.py      settings, family members, holiday periods; weekday or weekend for each day
+  planner.py       the weekly menu: who eats, cooking sessions and leftovers, the rules, suggesting
   holidays.py      Finnish public holidays for any year
   ical.py          calendars from iCal addresses (copied from sahkovahti)
   vocab.py         fixed choices (categories, sections, units…) in both languages
@@ -127,6 +146,7 @@ app/
     edit/          recipe editor
     ingredients/   ingredient dictionary
     settings/      settings and the coming days' preview
+    plan/          the weekly menu
     sw.js          offline copies, installable app
 tests/             python3 -m unittest discover -s tests
 ```

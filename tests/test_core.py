@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT))
 from app.config import Config  # noqa: E402
 from app.db import DB, MIGRATIONS  # noqa: E402
 from app.seed import INGREDIENTS, load_seed_recipes, seed_ingredients  # noqa: E402
+from app.planner import Planner  # noqa: E402
 from app.server import App, make_server, page_for  # noqa: E402
 from app.settings import Settings  # noqa: E402
 from app.store import Store, fold  # noqa: E402
@@ -278,6 +279,155 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(days["2026-12-08"]["type"], "weekday")   # a Tuesday
         self.assertEqual(days["2026-12-21"]["en"], "Christmas holiday")
         self.assertEqual(days["2026-12-24"]["fi"], "Jouluaatto")
+
+
+class PlannerTest(unittest.TestCase):
+    START = date(2027, 1, 16)    # a Saturday with no holidays around it
+
+    def setUp(self):
+        import random
+        from zoneinfo import ZoneInfo
+        self.store = new_store()
+        self.addCleanup(self.store.db.close)
+        self.settings = Settings(self.store.db, ZoneInfo("Europe/Helsinki"))
+        year = self.settings.today().year
+        self.settings.save({"settings": {"season_mode": "winter"}, "members": [
+            {"name": "Essi", "birth_year": 1990, "lunch_days": "1101100"},     # at the office on Wed
+            {"name": "Partner", "birth_year": 1990, "lunch_days": "1111111"},
+            {"name": "Taapero", "birth_year": year - 1, "lunch_days": "1111111"}]})
+        self.planner = Planner(self.store.db, self.store, self.settings, random.Random(1))
+        ing = lambda fi, en, p: self.store.save_ingredient({"name_fi": fi, "name_en": en, "perishable": p})["id"]  # noqa: E731
+        self.fish, self.rice = ing("Testikala", "Test fish", True), ing("Testiriisi", "Test rice", False)
+
+    def recipe(self, name, perishable=False, **kw):
+        r = {"name_fi": name, "name_en": name, "category": "food", "portions": 4, "keeps_days": 2, "reheats": True,
+             "items": [{"ingredient_id": self.fish if perishable else self.rice, "amount": 1, "unit": "kg"}], **kw}
+        return self.store.save_recipe(r)["id"]
+
+    def many(self):
+        for i in range(10):
+            self.recipe(f"Pata {i}", main_ingredient=["beef", "chicken", "vegetarian"][i % 3])
+        for i in range(3):
+            self.recipe(f"Kala {i}", perishable=True, main_ingredient="fish")
+        self.recipe("Grilli", season="summer")
+        self.recipe("Pizza", day_type="weekend", reheats=False)
+        self.recipe("Tulinen 1", not_for_kids=True)
+        self.recipe("Tulinen 2", not_for_kids=True)
+
+    def test_frame(self):
+        fr = self.planner.frame(self.START, "sat")
+        self.assertEqual(len(fr["days"]), 8)
+        self.assertEqual((fr["days"][0]["meals"], fr["days"][1]["meals"], fr["days"][7]["meals"]),
+                         (["dinner"], ["lunch", "dinner"], ["lunch"]))
+        self.assertEqual((fr["shop_date"], fr["main_until"]), ("2027-01-16", "2027-01-18"))   # Sat..Mon
+        self.assertEqual(fr["extra_run"], {"date": "2027-01-21", "until": "2027-01-23"})      # Thu..Sat
+        fr = self.planner.frame(self.START, "fri")
+        self.assertEqual((len(fr["days"]), fr["days"][0]["meals"], fr["days"][6]["meals"]), (7, ["lunch", "dinner"], ["lunch", "dinner"]))
+        self.assertEqual((fr["shop_date"], fr["main_until"]), ("2027-01-15", "2027-01-17"))   # Fri..Sun
+
+    def test_attendance_defaults(self):
+        fr = self.planner.frame(self.START, "sat")
+        essi = self.settings.members()[0]
+        lunch = self.planner.default_attendance(fr, self.settings.members())["lunch"][str(essi["id"])]
+        self.assertNotIn("2027-01-20", lunch)          # Wednesday at the office
+        self.assertIn("2027-01-23", lunch)             # Saturday: everyone home
+        self.assertIn("2027-01-21", lunch)
+
+    def test_suggest_follows_the_rules(self):
+        self.many()
+        for seed in range(15):
+            with self.subTest(seed=seed):
+                self.planner.rng.seed(seed)
+                v = self.planner.view_for(self.START)
+                if v["plan"]:
+                    self.planner.delete(v["plan"]["id"])
+                v = self.planner.create({"start": self.START.isoformat()})
+                plan = v["plan"]
+                self.assertEqual(plan["warnings"], [])                      # every dinner and lunch covered
+                days = {d["date"]: d for d in v["frame"]["days"]}
+                for x in plan["sessions"]:
+                    codes = {w["code"] for w in x["warnings"]}
+                    self.assertFalse(codes & {"season", "day_type", "perishable", "kids", "in_plan", "reheats", "keeps"},
+                                     (x["recipe"]["name_fi"], x["cook_date"], codes))
+                    self.assertNotEqual(x["window"], "late")
+                    if x["recipe"]["day_type"] == "weekend":
+                        self.assertEqual(days[x["cook_date"]]["type"], "weekend")
+                self.assertLessEqual(plan["kids_count"], 1)
+                self.assertEqual(len({x["recipe_id"] for x in plan["sessions"]}), len(plan["sessions"]))
+                # each lunch comes from an earlier dinner
+                for sl in plan["slots"]:
+                    if sl["meal"] == "lunch" and sl["sessions"]:
+                        x = next(s for s in plan["sessions"] if s["id"] == sl["sessions"][0])
+                        self.assertLess(x["cook_date"], sl["date"])
+
+    def test_scale_kids_and_warnings(self):
+        stew = self.recipe("Pata")
+        hot = self.recipe("Tulinen", not_for_kids=True)
+        grill = self.recipe("Grilli", perishable=True, season="summer", reheats=False)
+        v = self.planner.create({"start": self.START.isoformat(), "suggest": False})
+        pid = v["plan"]["id"]
+        # Monday dinner (3 people: 1 + 1 + 0.3) and Tuesday lunch (all home: 2.3) = 4.6 portions, recipe makes 4
+        v = self.planner.save_session({"plan_id": pid, "recipe_id": stew,
+                                       "slots": [{"date": "2027-01-18", "meal": "dinner"}, {"date": "2027-01-19", "meal": "lunch"}]})
+        x = v["plan"]["sessions"][0]
+        self.assertEqual((x["portions_needed"], x["scale"], x["warnings"], x["window"]), (4.6, 1.25, [], "main"))
+        # not for kids: the toddler gets Piltti instead. A dinner chosen by hand also feeds the next lunch.
+        v = self.planner.save_session({"plan_id": pid, "recipe_id": hot, "slots": [{"date": "2027-01-17", "meal": "dinner"}]})
+        x = next(s for s in v["plan"]["sessions"] if s["recipe_id"] == hot)
+        self.assertEqual([(sl["date"], sl["meal"]) for sl in x["slots"]], [("2027-01-17", "dinner"), ("2027-01-18", "lunch")])
+        self.assertEqual((x["portions_needed"], x["piltti"]), (4.0, 2))
+        # a second one breaks the limit; summer food in winter; fresh fish on Wednesday; leftovers that don't reheat
+        hot2 = self.recipe("Tulinen 2", not_for_kids=True)
+        v = self.planner.save_session({"plan_id": pid, "recipe_id": hot2, "slots": [{"date": "2027-01-22", "meal": "dinner"}]})
+        self.assertIn("kids", {w["code"] for s in v["plan"]["sessions"] if s["recipe_id"] == hot2 for w in s["warnings"]})
+        v = self.planner.save_session({"plan_id": pid, "recipe_id": grill,
+                                       "slots": [{"date": "2027-01-20", "meal": "dinner"}, {"date": "2027-01-21", "meal": "lunch"}]})
+        x = next(s for s in v["plan"]["sessions"] if s["recipe_id"] == grill)
+        self.assertEqual({w["code"] for w in x["warnings"]}, {"season", "perishable", "reheats"})
+        self.assertEqual(x["window"], "late")
+        # the gaps are shown: e.g. Sunday dinner is covered, Saturday's isn't
+        codes = [w["code"] for w in v["plan"]["warnings"]]
+        self.assertIn("dinner_uncovered", codes)
+        self.assertIn("lunch_uncovered", codes)
+
+    def test_extra_run_and_swap_and_lock(self):
+        fish = self.recipe("Lohikeitto", perishable=True)
+        v = self.planner.create({"start": self.START.isoformat(), "suggest": False})
+        pid = v["plan"]["id"]
+        v = self.planner.save_session({"plan_id": pid, "recipe_id": fish, "slots": [{"date": "2027-01-21", "meal": "dinner"}]})
+        self.assertEqual(v["plan"]["sessions"][0]["window"], "extra")
+        self.assertEqual(v["plan"]["extra_run"]["date"], "2027-01-21")
+        self.assertEqual([i["en"] for i in v["plan"]["extra_run"]["items"]], ["Test fish"])
+        # a chosen dish is locked and survives suggesting again; swapping gives another recipe
+        self.many()
+        v = self.planner.suggest(pid)
+        sid = next(s["id"] for s in v["plan"]["sessions"] if s["recipe_id"] == fish)
+        self.assertTrue(next(s for s in v["plan"]["sessions"] if s["id"] == sid)["locked"])
+        v = self.planner.swap_session({"id": sid})
+        self.assertNotEqual(next(s for s in v["plan"]["sessions"] if s["id"] == sid)["recipe_id"], fish)
+
+    def test_people_and_day_type(self):
+        self.many()
+        v = self.planner.create({"start": self.START.isoformat()})
+        pid, plan = v["plan"]["id"], v["plan"]
+        wed = next(s for s in plan["slots"] if s["date"] == "2027-01-20" and s["meal"] == "lunch")
+        self.assertEqual(wed["people"], 2)                     # Essi is at the office
+        att = plan["attendance"]
+        essi = str(self.settings.members()[0]["id"])
+        att["lunch"][essi] = att["lunch"][essi] + ["2027-01-20"]
+        v = self.planner.set_people({"id": pid, "attendance": att, "guests": {"2027-01-22 dinner": {"adults": 2, "kids": 0}}})
+        wed = next(s for s in v["plan"]["slots"] if s["date"] == "2027-01-20" and s["meal"] == "lunch")
+        fri = next(s for s in v["plan"]["slots"] if s["date"] == "2027-01-22" and s["meal"] == "dinner")
+        self.assertEqual((wed["people"], fri["people"], fri["portions"]), (3, 5, 4.3))
+        with self.assertRaisesRegex(ValueError, "Guests"):
+            self.planner.set_people({"id": pid, "attendance": att, "guests": {"2027-01-22 dinner": {"adults": -1}}})
+        v = self.planner.set_day({"plan_id": pid, "date": "2027-01-20", "type": "weekend"})
+        day = next(d for d in v["frame"]["days"] if d["date"] == "2027-01-20")
+        self.assertEqual((day["type"], day["source"]), ("weekend", "manual"))
+        v = self.planner.set_day({"plan_id": pid, "date": "2027-01-20", "type": None})
+        self.assertEqual(next(d for d in v["frame"]["days"] if d["date"] == "2027-01-20")["type"], "weekday")
+        v = self.planner.set_status({"id": pid, "confirmed": True})
+        self.assertEqual(v["plan"]["status"], "confirmed")
 
 
 class ServerTest(unittest.TestCase):

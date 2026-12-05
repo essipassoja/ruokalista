@@ -1,0 +1,616 @@
+"""The weekly planner: who eats which meal, cooking sessions and their leftovers, the rules, and
+suggesting a week's menu.
+
+A plan covers one shopping period. It starts on a Saturday:
+- Saturday shop: Saturday dinner up to and including the next Saturday's lunch (8 days)
+- Friday shop:   Saturday lunch up to and including Friday's dinner (7 days)
+
+A cooking session is one recipe cooked once. Its slots are the meals it feeds: the first one is the
+meal it's cooked for, the rest are leftovers (lunch is always leftovers). Baking, drinks and
+preserving are sessions without slots, on a day or "sometime this week".
+
+Food that spoils easily is cooked at most N days after a shopping trip: the main shop, or the extra
+run in the middle of the week. Everything the page shows is worked out here, in view().
+"""
+from __future__ import annotations
+
+import json
+import math
+import random
+from datetime import date, timedelta
+
+from .db import DB
+from .settings import DAY_KEYS, Settings
+from .store import Store, _id
+
+MEALS = ("breakfast", "lunch", "dinner")
+EXTRA_KINDS = ("baked", "drink", "preserve")   # added by hand, never suggested
+NO_KIDS_GROUPS = ("toddler", "baby")            # left out of "not for kids" meals, get Piltti instead
+MAX_GUESTS = 50
+
+
+def _date(v, what="date") -> date:
+    try:
+        return date.fromisoformat(str(v))
+    except ValueError:
+        raise ValueError(f"{what}: päivämäärä muodossa VVVV-KK-PP / date as YYYY-MM-DD") from None
+
+
+def saturday_on_or_before(d: date) -> date:
+    return d - timedelta(days=(d.weekday() - 5) % 7)
+
+
+def warn(code: str, fi: str, en: str) -> dict:
+    return {"code": code, "fi": fi, "en": en}
+
+
+def fi_date(d: date) -> str:
+    return f"{['ma', 'ti', 'ke', 'to', 'pe', 'la', 'su'][d.weekday()]} {d.day}.{d.month}."
+
+
+def en_date(d: date) -> str:
+    return f"{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][d.weekday()]} {d.day} " \
+           f"{['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.month - 1]}"
+
+
+class Planner:
+    def __init__(self, db: DB, store: Store, settings: Settings, rng: random.Random | None = None):
+        self.db, self.store, self.settings = db, store, settings
+        self.rng = rng or random.Random()
+
+    # ================================================================ the period
+    def default_start(self) -> date:
+        """The period to show first: the one we're in, or for a Friday shop on a Friday, the one starting tomorrow."""
+        today = self.settings.today()
+        if self.settings.values()["shop_day"] == "fri" and today.weekday() == 4:
+            today += timedelta(days=1)
+        return saturday_on_or_before(today)
+
+    def frame(self, start: date, shop_day: str, *, days: list[dict] | None = None) -> dict:
+        s = self.settings.values()
+        n = 8 if shop_day == "sat" else 7
+        days = days or self.settings.days(start, n)["days"]
+        for i, d in enumerate(days):
+            d["meals"] = ["lunch", "dinner"]
+            if shop_day == "sat" and i == 0:
+                d["meals"] = ["dinner"]          # Saturday lunch still comes from last week
+            elif shop_day == "sat" and i == n - 1:
+                d["meals"] = ["lunch"]           # next Saturday's dinner comes from the next shop
+        shop = start if shop_day == "sat" else start - timedelta(days=1)
+        fresh = s["perishable_days"]
+        main_until = shop + timedelta(days=fresh)
+        extra = None
+        target = DAY_KEYS.index(s["extra_run_day"])
+        for i in range(n):
+            d = start + timedelta(days=i)
+            if d.weekday() == target and d > main_until:
+                extra = {"date": d.isoformat(), "until": (d + timedelta(days=fresh)).isoformat()}
+                break
+        return {"start": start.isoformat(), "end": (start + timedelta(days=n - 1)).isoformat(), "shop_day": shop_day,
+                "shop_date": shop.isoformat(), "main_until": main_until.isoformat(), "extra_run": extra, "days": days}
+
+    @staticmethod
+    def slots_of(fr: dict) -> list[tuple[str, str]]:
+        return [(d["date"], m) for d in fr["days"] for m in d["meals"]]
+
+    # ================================================================ who eats
+    def default_attendance(self, fr: dict, members: list[dict]) -> dict:
+        lunch = {}
+        for m in members:
+            lunch[str(m["id"])] = [d["date"] for d in fr["days"] if "lunch" in d["meals"] and
+                                   (d["type"] == "weekend" or m["lunch_days"][date.fromisoformat(d["date"]).weekday()] == "1")]
+        return {"lunch": lunch, "dinner_away": {}}
+
+    def check_people(self, fr: dict, members: list[dict], attendance, guests) -> tuple[dict, dict]:
+        if not isinstance(attendance, dict) or not isinstance(guests, dict):
+            raise ValueError("Virheelliset tiedot / Invalid attendance")
+        dates = {d["date"] for d in fr["days"]}
+        ids = {str(m["id"]) for m in members}
+        out = {}
+        for part in ("lunch", "dinner_away"):
+            v = attendance.get(part, {})
+            if not isinstance(v, dict):
+                raise ValueError(f"{part}: virheellinen / invalid")
+            out[part] = {}
+            for mid, ds in v.items():
+                if str(mid) not in ids:
+                    continue                     # removed from the family since
+                if not isinstance(ds, list) or any(x not in dates for x in ds):
+                    raise ValueError(f"{part}: päivä ei ole tällä jaksolla / a day outside this period")
+                out[part][str(mid)] = sorted(set(ds))
+        g_out = {}
+        for key, g in guests.items():
+            day, _, meal = str(key).partition(" ")
+            if day not in dates or meal not in MEALS or not isinstance(g, dict):
+                raise ValueError("Vieraat: virheellinen ateria / Guests: invalid meal")
+            a, k = g.get("adults", 0), g.get("kids", 0)
+            if not all(isinstance(x, int) and not isinstance(x, bool) and 0 <= x <= MAX_GUESTS for x in (a, k)):
+                raise ValueError(f"Vieraita 0–{MAX_GUESTS} / Guests 0–{MAX_GUESTS}")
+            if a or k:
+                g_out[f"{day} {meal}"] = {"adults": a, "kids": k}
+        return out, g_out
+
+    def _eaters(self, ctx, day: str, meal: str) -> list[dict]:
+        """Family members eating a meal: lunch from the plan's answers (or the usual lunch days for
+        someone added later), dinner and breakfast unless away."""
+        att, out = ctx["attendance"], []
+        for m in ctx["members"]:
+            mid = str(m["id"])
+            if meal == "lunch":
+                home = att["lunch"].get(mid)
+                if home is None:
+                    d = ctx["day"][day]
+                    here = d["type"] == "weekend" or m["lunch_days"][date.fromisoformat(day).weekday()] == "1"
+                else:
+                    here = day in home
+            else:
+                here = day not in att["dinner_away"].get(mid, [])
+            if here:
+                out.append(m)
+        return out
+
+    def _portions(self, ctx, day: str, meal: str, no_kids: bool) -> tuple[float, int, int]:
+        """(portions, people, Piltti jars) for one meal."""
+        total, people, piltti = 0.0, 0, 0
+        for m in self._eaters(ctx, day, meal):
+            people += 1
+            if no_kids and m["group"] in NO_KIDS_GROUPS:
+                piltti += 1
+            else:
+                total += m["portion"]
+        g = ctx["guests"].get(f"{day} {meal}", {})
+        total += g.get("adults", 0) * 1.0 + g.get("kids", 0) * ctx["settings"]["portion_weights"]["child"]
+        people += g.get("adults", 0) + g.get("kids", 0)
+        return total, people, piltti
+
+    # ================================================================ reading
+    def _plan(self, plan_id) -> dict:
+        rows = self.db.query("SELECT * FROM plans WHERE id=?", (_id(plan_id, "id"),))
+        if not rows:
+            raise ValueError("Suunnitelmaa ei löydy / Plan not found")
+        p = rows[0]
+        p["attendance"], p["guests"] = json.loads(p["attendance"]), json.loads(p["guests"])
+        p["attendance"].setdefault("lunch", {})
+        p["attendance"].setdefault("dinner_away", {})
+        return p
+
+    def _sessions(self, plan_id: int) -> list[dict]:
+        rows = self.db.query("SELECT id, recipe_id, cook_date, locked, scale FROM sessions WHERE plan_id=? ORDER BY id",
+                             (plan_id,))
+        slots = self.db.query("SELECT s.session_id, s.date, s.meal FROM session_slots s JOIN sessions x ON x.id=s.session_id "
+                              "WHERE x.plan_id=?", (plan_id,))
+        by = {}
+        for s in slots:
+            by.setdefault(s["session_id"], []).append((s["date"], s["meal"]))
+        for r in rows:
+            r["locked"] = bool(r["locked"])
+            r["slots"] = sorted(by.get(r["id"], []), key=lambda x: (x[0], MEALS.index(x[1])))
+        return rows
+
+    def _context(self, p: dict) -> dict:
+        """Everything the rules need about a plan, read once."""
+        start = date.fromisoformat(p["start"])
+        fr = self.frame(start, p["shop_day"])
+        s = self.settings.values()
+        recipes = {r["id"]: r for r in self.store.recipes()}
+        since = (start - timedelta(days=7 * s["repeat_weeks"])).isoformat()
+        history = {}
+        for r in self.db.query("SELECT x.recipe_id, max(x.cook_date) AS last FROM sessions x JOIN plans p ON p.id=x.plan_id "
+                               "WHERE p.status='confirmed' AND p.id<>? AND x.cook_date>=? AND x.cook_date<? "
+                               "GROUP BY x.recipe_id", (p["id"], since, p["start"])):
+            history[r["recipe_id"]] = r["last"]
+        return {"plan": p, "frame": fr, "settings": s, "members": self.settings.members(), "recipes": recipes,
+                "attendance": p["attendance"], "guests": p["guests"], "history": history,
+                "day": {d["date"]: d for d in fr["days"]}, "sessions": self._sessions(p["id"])}
+
+    # ================================================================ the rules
+    def _fresh_window(self, ctx, cook: str | None) -> str:
+        """main | extra | late: which shopping trip a dish cooked that day gets its fresh food from."""
+        fr = ctx["frame"]
+        if cook is None or fr["shop_date"] <= cook <= fr["main_until"]:
+            return "main"
+        x = fr["extra_run"]
+        if x and x["date"] <= cook <= x["until"]:
+            return "extra"
+        return "late"
+
+    def check(self, ctx, r: dict, cook: str | None, slots: list[tuple[str, str]], session_id=None) -> dict:
+        """The warnings for one recipe cooked on a day and covering some meals."""
+        s, w = ctx["settings"], []
+        meal_kind = r["category"] in ("food", "breakfast")
+        window = self._fresh_window(ctx, cook) if r["perishable"] else "main"
+        others = [x for x in ctx["sessions"] if x["id"] != session_id]
+        if r["category"] == "food":
+            if r["season"] not in ("any", s["season_mode"]):
+                w.append(warn("season", "Talviruokaa kesätilassa" if r["season"] == "winter" else "Kesäruokaa talvitilassa",
+                              "Winter food in summer mode" if r["season"] == "winter" else "Summer food in winter mode"))
+            if cook and cook in ctx["day"] and r["day_type"] != "either" and ctx["day"][cook]["type"] != r["day_type"]:
+                w.append(warn("day_type", "Viikonloppuruokaa arkipäivänä" if r["day_type"] == "weekend" else "Arkiruokaa viikonloppuna",
+                              "Weekend food on a weekday" if r["day_type"] == "weekend" else "Weekday food at the weekend"))
+            if r["not_for_kids"]:
+                n = sum(1 for x in others if ctx["recipes"].get(x["recipe_id"], {}).get("not_for_kids"))
+                if n >= s["kids_limit"]:
+                    w.append(warn("kids", f"Jo {n} ei lapsille -ruokaa tällä jaksolla (raja {s['kids_limit']})",
+                                  f"Already {n} not-for-kids meal(s) this period (limit {s['kids_limit']})"))
+        if window == "late":
+            w.append(warn("perishable", "Pilaantuu helposti: liian kauan kauppareissusta",
+                          "Spoils easily: too long after a shopping trip"))
+        if any(x["recipe_id"] == r["id"] for x in others) and r["category"] == "food":
+            w.append(warn("in_plan", "On jo tällä viikolla", "Already on this week's menu"))
+        elif r["id"] in ctx["history"] and r["category"] == "food":
+            last = date.fromisoformat(ctx["history"][r["id"]])
+            w.append(warn("repeat", f"Syötiin viimeksi {fi_date(last)}", f"Last cooked {en_date(last)}"))
+        if meal_kind and cook:
+            later = [d for d, m in slots if (d, m) != slots[0]] if slots else []
+            if later and not r["reheats"]:
+                w.append(warn("reheats", "Ei sovi tähteiksi", "Doesn't reheat well"))
+            c = date.fromisoformat(cook)
+            if any((date.fromisoformat(d) - c).days > r["keeps_days"] for d in later):
+                w.append(warn("keeps", f"Säilyy vain {r['keeps_days']} pv", f"Keeps only {r['keeps_days']} days"))
+        return {"warnings": w, "window": window}
+
+    # ================================================================ the view
+    def view_for(self, start: date) -> dict:
+        s = self.settings.values()
+        rows = self.db.query("SELECT id FROM plans WHERE start=?", (start.isoformat(),))
+        members = self.settings.members()
+        base = {"start": start.isoformat(), "today": self.settings.today().isoformat(),
+                "prev": (start - timedelta(days=7)).isoformat(), "next": (start + timedelta(days=7)).isoformat(),
+                "members": members, "season_mode": s["season_mode"], "kids_limit": s["kids_limit"]}
+        if rows:
+            return {**base, **self.view(rows[0]["id"])}
+        fr = self.frame(start, s["shop_day"])
+        return {**base, "frame": fr, "plan": None, "defaults": self.default_attendance(fr, members)}
+
+    def view(self, plan_id) -> dict:
+        p = self._plan(plan_id)
+        ctx = self._context(p)
+        fr, s = ctx["frame"], ctx["settings"]
+        cover: dict[tuple[str, str], list[int]] = {}
+        sessions, piltti_total = [], 0
+        extra_items: dict[int, dict] = {}
+        for x in ctx["sessions"]:
+            r = ctx["recipes"].get(x["recipe_id"])
+            if not r:
+                continue
+            for sl in x["slots"]:
+                cover.setdefault(sl, []).append(x["id"])
+            chk = self.check(ctx, r, x["cook_date"], x["slots"], x["id"])
+            no_kids = r["not_for_kids"]
+            need, people, piltti = 0.0, 0, 0
+            for d, m in x["slots"]:
+                a, b, c = self._portions(ctx, d, m, no_kids)
+                need, people, piltti = need + a, people + b, piltti + c
+            if x["scale"]:
+                scale = x["scale"]
+            elif x["slots"]:
+                scale = max(0.25, math.ceil(need / r["portions"] * 4 - 1e-9) / 4) if r["portions"] else 1
+            else:
+                scale = 1.0
+            if s["piltti"]:
+                piltti_total += piltti
+            if r["perishable"] and chk["window"] == "extra":
+                for g in self._perishables(r["id"]):
+                    extra_items.setdefault(g["id"], {**g, "recipes": []})["recipes"].append(
+                        {"fi": r["name_fi"], "en": r["name_en"]})
+            sessions.append({
+                "id": x["id"], "recipe_id": r["id"], "cook_date": x["cook_date"], "locked": x["locked"],
+                "slots": [{"date": d, "meal": m} for d, m in x["slots"]], "scale": scale, "scale_set": bool(x["scale"]),
+                "portions_needed": round(need, 2), "people": people, "piltti": piltti if s["piltti"] else 0,
+                "window": chk["window"], "warnings": chk["warnings"],
+                "recipe": {k: r[k] for k in ("name_fi", "name_en", "category", "portions", "perishable", "not_for_kids",
+                                              "reheats", "keeps_days", "main_ingredient", "favourite", "day_type", "season")},
+            })
+        slots, warnings = [], []
+        first = self.slots_of(fr)[0] if self.slots_of(fr) else None
+        breakfasts = {sl for sl in cover if sl[1] == "breakfast"}
+        for d in fr["days"]:
+            meals = [m for m in MEALS if m in d["meals"] or (d["date"], m) in breakfasts]
+            for m in meals:
+                portions, people, _ = self._portions(ctx, d["date"], m, False)
+                ids = cover.get((d["date"], m), [])
+                info = {"date": d["date"], "meal": m, "portions": round(portions, 2), "people": people,
+                        "eaters": [e["id"] for e in self._eaters(ctx, d["date"], m)],
+                        "guests": ctx["guests"].get(f"{d['date']} {m}"), "sessions": ids}
+                if not ids and people and m in ("lunch", "dinner"):
+                    if m == "lunch" and (d["date"], m) == first:
+                        info["from_last_week"] = True
+                    else:
+                        dd = date.fromisoformat(d["date"])
+                        w = warn("lunch_uncovered" if m == "lunch" else "dinner_uncovered",
+                                 f"{fi_date(dd)}: {'lounaalle ei ole tähteitä' if m == 'lunch' else 'päivällinen puuttuu'}",
+                                 f"{en_date(dd)}: {'no leftovers for lunch' if m == 'lunch' else 'no dinner planned'}")
+                        info["warning"] = w
+                        warnings.append(w)
+                slots.append(info)
+        kids = sum(1 for x in sessions if x["recipe"]["not_for_kids"] and x["recipe"]["category"] == "food")
+        x = fr["extra_run"]
+        return {
+            "frame": fr,
+            "plan": {"id": p["id"], "status": p["status"], "attendance": p["attendance"], "guests": p["guests"],
+                     "sessions": sessions, "slots": slots, "warnings": warnings, "kids_count": kids,
+                     "piltti": piltti_total,
+                     "extra_run": {"date": x["date"], "items": list(extra_items.values())} if x and extra_items else None},
+            "defaults": self.default_attendance(fr, ctx["members"]),
+        }
+
+    def _perishables(self, recipe_id: int) -> list[dict]:
+        return self.db.query("SELECT DISTINCT g.id, g.name_fi AS fi, g.name_en AS en FROM recipe_items i "
+                             "JOIN ingredients g ON g.id=i.ingredient_id WHERE i.recipe_id=? AND g.perishable AND NOT g.pantry",
+                             (recipe_id,))
+
+    # ================================================================ making and changing a plan
+    def create(self, body: dict) -> dict:
+        start = _date(body.get("start"), "start")
+        if start.weekday() != 5:
+            raise ValueError("Jakso alkaa lauantaina / A period starts on a Saturday")
+        if self.db.query("SELECT 1 FROM plans WHERE start=?", (start.isoformat(),)):
+            raise ValueError("Tälle jaksolle on jo suunnitelma / This period already has a plan")
+        shop_day = self.settings.values()["shop_day"]
+        fr = self.frame(start, shop_day)
+        members = self.settings.members()
+        att, guests = self.check_people(fr, members, body.get("attendance") or self.default_attendance(fr, members),
+                                        body.get("guests") or {})
+        with self.db.tx() as c:
+            plan_id = c.execute("INSERT INTO plans(start, shop_day, attendance, guests) VALUES(?,?,?,?)",
+                                (start.isoformat(), shop_day, json.dumps(att), json.dumps(guests))).lastrowid
+        if body.get("suggest", True):
+            self.suggest(plan_id)
+        return self.view(plan_id)
+
+    def delete(self, plan_id) -> dict:
+        p = self._plan(plan_id)
+        with self.db.tx() as c:
+            c.execute("DELETE FROM plans WHERE id=?", (p["id"],))
+        return self.view_for(date.fromisoformat(p["start"]))
+
+    def set_people(self, body: dict) -> dict:
+        p = self._plan(body.get("id"))
+        fr = self.frame(date.fromisoformat(p["start"]), p["shop_day"])
+        att, guests = self.check_people(fr, self.settings.members(), body.get("attendance"), body.get("guests") or {})
+        self._touch(p["id"], attendance=json.dumps(att), guests=json.dumps(guests))
+        self._fill_lunches(p["id"])    # lunches someone is now home for get leftovers where they can
+        return self.view(p["id"])
+
+    def set_status(self, body: dict) -> dict:
+        p = self._plan(body.get("id"))
+        self._touch(p["id"], status="confirmed" if body.get("confirmed") else "draft")
+        return self.view(p["id"])
+
+    def set_day(self, body: dict) -> dict:
+        p = self._plan(body.get("plan_id"))
+        day = _date(body.get("date")).isoformat()
+        kind = body.get("type")
+        with self.db.tx() as c:
+            if kind is None:
+                c.execute("DELETE FROM day_overrides WHERE date=?", (day,))
+            elif kind in ("weekday", "weekend"):
+                c.execute("INSERT INTO day_overrides(date, type) VALUES(?,?) ON CONFLICT(date) DO UPDATE SET type=excluded.type",
+                          (day, kind))
+            else:
+                raise ValueError("type: weekday | weekend | null")
+        return self.view(p["id"])
+
+    def _touch(self, plan_id: int, **cols):
+        sets = "".join(f"{k}=?, " for k in cols)
+        with self.db.tx() as c:
+            c.execute(f"UPDATE plans SET {sets}updated=datetime('now') WHERE id=?", (*cols.values(), plan_id))
+
+    # ---------------- sessions ----------------
+    def save_session(self, body: dict) -> dict:
+        """Add a session or change one: the recipe, the day, which meals it covers, locked, scale.
+        A dish chosen by hand is locked, so suggesting again keeps it."""
+        if not isinstance(body, dict):
+            raise ValueError("Virheellinen / Invalid")
+        sid = _id(body["id"], "id") if body.get("id") else None
+        if sid:
+            rows = self.db.query("SELECT plan_id FROM sessions WHERE id=?", (sid,))
+            if not rows:
+                raise ValueError("Ateriaa ei löydy / Session not found")
+            plan_id = rows[0]["plan_id"]
+        else:
+            plan_id = _id(body.get("plan_id"), "plan_id")
+        p = self._plan(plan_id)
+        ctx = self._context(p)
+        r = ctx["recipes"].get(_id(body.get("recipe_id"), "recipe_id"))
+        if not r:
+            raise ValueError("Reseptiä ei löydy / Recipe not found")
+        dates = {d["date"] for d in ctx["frame"]["days"]}
+        raw = body.get("slots") or []
+        if not isinstance(raw, list):
+            raise ValueError("slots: lista / a list")
+        slots = []
+        for sl in raw:
+            d, m = (sl.get("date"), sl.get("meal")) if isinstance(sl, dict) else (None, None)
+            if d not in dates or m not in MEALS:
+                raise ValueError("Ateria ei ole tällä jaksolla / A meal outside this period")
+            slots.append((d, m))
+        slots = sorted(set(slots), key=lambda x: (x[0], MEALS.index(x[1])))
+        if r["category"] in ("food", "breakfast") and not slots:
+            raise ValueError("Valitse ateria / Choose a meal")
+        cook = body.get("cook_date") or (slots[0][0] if slots else None)
+        if cook is not None and cook not in dates:
+            raise ValueError("Päivä ei ole tällä jaksolla / A day outside this period")
+        if slots and cook > slots[0][0]:
+            raise ValueError("Ruoka tehdään ennen kuin se syödään / Cook before eating")
+        scale = body.get("scale")
+        if scale in ("", None):
+            scale = None
+        else:
+            try:
+                scale = float(str(scale).replace(",", "."))
+            except ValueError:
+                raise ValueError("Määrä: luku / Amount: a number") from None
+            if not 0.1 <= scale <= 20:
+                raise ValueError("Määrä 0,1–20 / Amount 0.1–20")
+        locked = bool(body.get("locked", True))
+        new = not sid
+        with self.db.tx() as c:
+            if sid:
+                c.execute("UPDATE sessions SET recipe_id=?, cook_date=?, locked=?, scale=? WHERE id=?",
+                          (r["id"], cook, int(locked), scale, sid))
+                c.execute("DELETE FROM session_slots WHERE session_id=?", (sid,))
+            else:
+                sid = c.execute("INSERT INTO sessions(plan_id, recipe_id, cook_date, locked, scale) VALUES(?,?,?,?,?)",
+                                (plan_id, r["id"], cook, int(locked), scale)).lastrowid
+            c.executemany("INSERT INTO session_slots(session_id, date, meal) VALUES(?,?,?)", [(sid, d, m) for d, m in slots])
+        if new and r["category"] == "food":
+            self._fill_lunches(plan_id, back_days=(1,), only=sid)   # a new dinner feeds the next day's lunch
+        return self.view(plan_id)
+
+    def delete_session(self, body: dict) -> dict:
+        sid = _id(body.get("id"), "id")
+        rows = self.db.query("SELECT plan_id FROM sessions WHERE id=?", (sid,))
+        if not rows:
+            raise ValueError("Ateriaa ei löydy / Session not found")
+        with self.db.tx() as c:
+            c.execute("DELETE FROM sessions WHERE id=?", (sid,))
+        return self.view(rows[0]["plan_id"])
+
+    def lock_session(self, body: dict) -> dict:
+        sid = _id(body.get("id"), "id")
+        rows = self.db.query("SELECT plan_id FROM sessions WHERE id=?", (sid,))
+        if not rows:
+            raise ValueError("Ateriaa ei löydy / Session not found")
+        with self.db.tx() as c:
+            c.execute("UPDATE sessions SET locked=? WHERE id=?", (int(bool(body.get("locked"))), sid))
+        return self.view(rows[0]["plan_id"])
+
+    def swap_session(self, body: dict) -> dict:
+        """Another suggestion for the same meals."""
+        sid = _id(body.get("id"), "id")
+        rows = self.db.query("SELECT plan_id, recipe_id FROM sessions WHERE id=?", (sid,))
+        if not rows:
+            raise ValueError("Ateriaa ei löydy / Session not found")
+        plan_id, old = rows[0]["plan_id"], rows[0]["recipe_id"]
+        ctx = self._context(self._plan(plan_id))
+        x = next(s for s in ctx["sessions"] if s["id"] == sid)
+        if not x["slots"] or ctx["recipes"][old]["category"] != "food":
+            raise ValueError("Vain ruoat voi vaihtaa / Only meals can be swapped")
+        ctx["sessions"] = [s for s in ctx["sessions"] if s["id"] != sid]
+        pick = self._pick(ctx, x["slots"][0][0], x["slots"], exclude={old})
+        if not pick:
+            raise ValueError("Ei muita sopivia reseptejä / No other recipes fit")
+        with self.db.tx() as c:
+            c.execute("UPDATE sessions SET recipe_id=?, scale=NULL, locked=0 WHERE id=?", (pick["id"], sid))
+        return self.view(plan_id)
+
+    def candidates(self, q: dict) -> dict:
+        """Recipes for the picker, each with what it would break if chosen for that meal."""
+        p = self._plan(q.get("plan"))
+        ctx = self._context(p)
+        sid = int(q["session"]) if q.get("session") else None
+        day = q.get("date") or None
+        meal = q.get("meal") or None
+        slots = [(day, meal)] if day and meal else []
+        if sid:
+            x = next((s for s in ctx["sessions"] if s["id"] == sid), None)
+            if x and x["slots"]:
+                slots = x["slots"]
+        cook = slots[0][0] if slots else day
+        out = []
+        for r in ctx["recipes"].values():
+            chk = self.check(ctx, r, cook, slots, sid)
+            out.append({"id": r["id"], "warnings": chk["warnings"], "window": chk["window"]})
+        return {"candidates": out}
+
+    # ================================================================ suggesting
+    def suggest(self, plan_id) -> dict:
+        """Fill the week again: unlocked meals are replaced, locked ones and everything added by hand
+        (breakfasts, baking, drinks, preserving) stay."""
+        p = self._plan(plan_id)
+        with self.db.tx() as c:
+            c.execute("DELETE FROM sessions WHERE plan_id=? AND locked=0 AND recipe_id IN "
+                      "(SELECT id FROM recipes WHERE category='food')", (p["id"],))
+        ctx = self._context(p)
+        covered = {sl for x in ctx["sessions"] for sl in x["slots"]}
+        all_slots = self.slots_of(ctx["frame"])
+        for i, (day, meal) in enumerate(all_slots):
+            if meal != "dinner" or (day, meal) in covered:
+                continue
+            if not self._eaters(ctx, day, meal) and not ctx["guests"].get(f"{day} {meal}"):
+                continue
+            nxt = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+            want = [(day, "dinner")]
+            if (nxt, "lunch") in all_slots and (nxt, "lunch") not in covered and self._eaters(ctx, nxt, "lunch"):
+                want.append((nxt, "lunch"))
+            r = self._pick(ctx, day, want)
+            if not r:
+                continue
+            ok = [sl for sl in want if sl[1] == "dinner" or (r["reheats"] and r["keeps_days"] >= 1)]
+            sid = self._insert(p["id"], r["id"], day, ok)
+            ctx["sessions"].append({"id": sid, "recipe_id": r["id"], "cook_date": day, "locked": False, "scale": None,
+                                    "slots": ok})
+            covered.update(ok)
+        self._fill_lunches(p["id"])
+        return self.view(p["id"])
+
+    def _insert(self, plan_id, recipe_id, cook, slots) -> int:
+        with self.db.tx() as c:
+            sid = c.execute("INSERT INTO sessions(plan_id, recipe_id, cook_date) VALUES(?,?,?)",
+                            (plan_id, recipe_id, cook)).lastrowid
+            c.executemany("INSERT INTO session_slots(session_id, date, meal) VALUES(?,?,?)", [(sid, d, m) for d, m in slots])
+        return sid
+
+    def _fill_lunches(self, plan_id, back_days=(1, 2), only=None):
+        """Every lunch someone is home for gets leftovers from the dinner before, or the one before
+        that, when those keep and reheat. only: just from this session."""
+        ctx = self._context(self._plan(plan_id))
+        all_slots = self.slots_of(ctx["frame"])
+        covered = {sl for x in ctx["sessions"] for sl in x["slots"]}
+        first = all_slots[0] if all_slots else None
+        adds = []
+        for day, meal in all_slots:
+            if meal != "lunch" or (day, meal) in covered or (day, meal) == first or not self._eaters(ctx, day, meal):
+                continue
+            d = date.fromisoformat(day)
+            for back in back_days:
+                prev = (d - timedelta(days=back)).isoformat()
+                x = next((s for s in ctx["sessions"] if (prev, "dinner") in s["slots"] and s["cook_date"] == prev
+                          and (only is None or s["id"] == only)), None)
+                r = ctx["recipes"].get(x["recipe_id"]) if x else None
+                if r and r["category"] == "food" and r["reheats"] and r["keeps_days"] >= back:
+                    adds.append((x["id"], day, "lunch"))
+                    x["slots"].append((day, "lunch"))
+                    covered.add((day, "lunch"))
+                    break
+        if adds:
+            with self.db.tx() as c:
+                c.executemany("INSERT OR IGNORE INTO session_slots(session_id, date, meal) VALUES(?,?,?)", adds)
+
+    def _pick(self, ctx, cook: str, slots, exclude=frozenset()) -> dict | None:
+        """The best recipe for a dinner: the rules first, then the preferences, with some chance so
+        suggesting again gives a different week."""
+        need_leftovers = len(slots) > 1
+        prev_main = None
+        earlier = [x for x in ctx["sessions"] if x["cook_date"] and x["cook_date"] < cook and
+                   ctx["recipes"].get(x["recipe_id"], {}).get("category") == "food"]
+        if earlier:
+            prev_main = ctx["recipes"][max(earlier, key=lambda x: x["cook_date"])["recipe_id"]]["main_ingredient"]
+        extra_used = any(self._fresh_window(ctx, x["cook_date"]) == "extra" and
+                         ctx["recipes"].get(x["recipe_id"], {}).get("perishable") for x in ctx["sessions"])
+        best, best_score = None, None
+        for relax in (False, True):          # if nothing fits, allow recently cooked recipes
+            for r in ctx["recipes"].values():
+                if r["category"] != "food" or r["id"] in exclude:
+                    continue
+                chk = self.check(ctx, r, cook, slots)
+                codes = {x["code"] for x in chk["warnings"]}
+                if codes & {"season", "day_type", "perishable", "kids", "in_plan"}:
+                    continue
+                if "repeat" in codes and not relax:
+                    continue
+                score = self.rng.random()
+                if r["favourite"]:
+                    score += 0.5
+                if need_leftovers and codes & {"reheats", "keeps"}:
+                    score -= 3
+                if prev_main and r["main_ingredient"] and r["main_ingredient"] == prev_main:
+                    score -= 0.6
+                if r["perishable"]:
+                    score -= {"main": 0.2, "extra": 0.4 if extra_used else 1.2}.get(chk["window"], 0)
+                if best_score is None or score > best_score:
+                    best, best_score = r, score
+            if best:
+                return best
+        return None

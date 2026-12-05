@@ -338,7 +338,7 @@ What we've cooked before comes from confirmed plans.
 2. **Bulk import** of our screenshots and links. *Done: 53 recipes in `data/seed_recipes.json`.*
 3. **Settings and calendar**: members, lunch days, holidays and periods, Google Calendar, summer/winter mode.
    *Done together with step 1; regular items and holiday food settings come with their own steps.*
-4. **Planner**: sessions, leftovers and lunches, rules, suggesting, editing, baking, guests, confirming.
+4. **Planner**: sessions, leftovers and lunches, rules, suggesting, editing, baking, guests, confirming. *Done; holiday food comes in step 6, the grocery list from a confirmed week in step 5.*
 5. **Grocery list**: main and extra run, store order, shared ticking, regular items.
 6. **Holiday food**: holiday labels, holiday meals with several dishes, cooking ahead, holiday baking, order-ahead reminders.
 7. **Extras**: today's menu on sahkovahti, history and favourites, own photos, rounding to package sizes, import from web address.

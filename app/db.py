@@ -80,6 +80,41 @@ MIGRATIONS = [
         end      TEXT NOT NULL                       -- last day, included
     );
     """,
+    # 3: the weekly planner
+    """
+    -- weekday or weekend changed by hand in the planner; beats everything else
+    CREATE TABLE day_overrides (
+        date  TEXT PRIMARY KEY,                      -- YYYY-MM-DD
+        type  TEXT NOT NULL                          -- weekday | weekend
+    );
+    -- one plan per shopping period, which starts on a Saturday
+    CREATE TABLE plans (
+        id          INTEGER PRIMARY KEY,
+        start       TEXT NOT NULL UNIQUE,            -- the Saturday the period starts
+        shop_day    TEXT NOT NULL,                   -- sat | fri, as it was when planned
+        status      TEXT NOT NULL DEFAULT 'draft',   -- draft | confirmed
+        attendance  TEXT NOT NULL DEFAULT '{}',      -- JSON: who is home for lunch, who is away for dinner
+        guests      TEXT NOT NULL DEFAULT '{}',      -- JSON: {"YYYY-MM-DD dinner": {"adults": 2, "kids": 1}}
+        created     TEXT NOT NULL DEFAULT (datetime('now')),
+        updated     TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    -- one recipe cooked once; it covers one or more meals (the first one, then leftovers)
+    CREATE TABLE sessions (
+        id         INTEGER PRIMARY KEY,
+        plan_id    INTEGER NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
+        recipe_id  INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+        cook_date  TEXT,                             -- NULL: baking etc. "sometime this week"
+        locked     INTEGER NOT NULL DEFAULT 0,       -- kept when suggesting again
+        scale      REAL                              -- set by hand; NULL = worked out from who eats
+    );
+    CREATE INDEX sessions_plan ON sessions(plan_id);
+    CREATE TABLE session_slots (
+        session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        date       TEXT NOT NULL,
+        meal       TEXT NOT NULL,                    -- breakfast | lunch | dinner
+        PRIMARY KEY (session_id, date, meal)
+    );
+    """,
 ]
 
 

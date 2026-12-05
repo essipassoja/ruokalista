@@ -153,14 +153,14 @@ class Store:
     def recipes(self) -> list[dict]:
         rows = self.db.query(
             "SELECT r.id, r.name_fi, r.name_en, r.category, r.day_type, r.season, r.portions, r.not_for_kids, "
-            "r.main_ingredient, r.prep_min, r.cook_min, r.favourite, r.updated, "
+            "r.main_ingredient, r.prep_min, r.cook_min, r.favourite, r.updated, r.keeps_days, r.reheats, "
             "EXISTS(SELECT 1 FROM recipe_items i JOIN ingredients g ON g.id=i.ingredient_id "
             "       WHERE i.recipe_id=r.id AND g.perishable) AS perishable, "
             "(SELECT group_concat(g.name_fi || '|' || g.name_en, '|') FROM recipe_items i "
             "  JOIN ingredients g ON g.id=i.ingredient_id WHERE i.recipe_id=r.id) AS ingredient_names "
             "FROM recipes r ORDER BY CASE WHEN r.name_fi='' THEN r.name_en ELSE r.name_fi END COLLATE NOCASE")
         for r in rows:
-            for k in ("not_for_kids", "favourite", "perishable"):
+            for k in ("not_for_kids", "favourite", "perishable", "reheats"):
                 r[k] = bool(r[k])
             # for searching recipes by what's in them ("lohi" finds the salmon soup)
             r["ingredient_names"] = [n for n in (r["ingredient_names"] or "").split("|") if n]

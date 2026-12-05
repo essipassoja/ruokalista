@@ -10,10 +10,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import vocab
 from datetime import date
 
+from . import vocab
 from .config import Config
+from .planner import Planner
 from .settings import Settings
 from .store import Store
 
@@ -21,7 +22,7 @@ STATIC = Path(__file__).parent / "static"
 # the service worker and manifest are served from the root so they control the whole app
 PAGES = {
     "/": "recipes/index.html", "/recipes": "recipes/index.html", "/recipes/new": "edit/index.html",
-    "/ingredients": "ingredients/index.html", "/settings": "settings/index.html",
+    "/ingredients": "ingredients/index.html", "/settings": "settings/index.html", "/plan": "plan/index.html",
     "/sw.js": "sw.js", "/manifest.webmanifest": "manifest.webmanifest",
 }
 PAGE_PATTERNS = [
@@ -42,8 +43,9 @@ def _one(q: dict, key: str) -> str:
 
 
 class App:
-    def __init__(self, cfg: Config, store: Store, settings: Settings):
+    def __init__(self, cfg: Config, store: Store, settings: Settings, planner: Planner | None = None):
         self.cfg, self.store, self.settings = cfg, store, settings
+        self.planner = planner or Planner(store.db, store, settings)
 
     # ---------------- endpoints ----------------
     def vocab(self, _q):
@@ -92,14 +94,65 @@ class App:
             raise ValueError("days=1..120")
         return self.settings.days(start, n)
 
+    # ---------------- the planner ----------------
+    def plan(self, q):
+        if q.get("start"):
+            try:
+                start = date.fromisoformat(q["start"][0])
+            except ValueError:
+                raise ValueError("start=YYYY-MM-DD") from None
+        else:
+            start = self.planner.default_start()
+        if start.weekday() != 5:
+            raise ValueError("Jakso alkaa lauantaina / A period starts on a Saturday")
+        return self.planner.view_for(start)
+
+    def plan_candidates(self, q):
+        return self.planner.candidates({k: v[0] for k, v in q.items()})
+
+    def plan_create(self, _q, body):
+        return self.planner.create(body)
+
+    def plan_delete(self, _q, body):
+        return self.planner.delete(body.get("id"))
+
+    def plan_suggest(self, _q, body):
+        return self.planner.suggest(body.get("id"))
+
+    def plan_people(self, _q, body):
+        return self.planner.set_people(body)
+
+    def plan_status(self, _q, body):
+        return self.planner.set_status(body)
+
+    def plan_day(self, _q, body):
+        return self.planner.set_day(body)
+
+    def session_save(self, _q, body):
+        return self.planner.save_session(body)
+
+    def session_delete(self, _q, body):
+        return self.planner.delete_session(body)
+
+    def session_lock(self, _q, body):
+        return self.planner.lock_session(body)
+
+    def session_swap(self, _q, body):
+        return self.planner.swap_session(body)
+
     ROUTES = {
         "/api/vocab": "vocab", "/api/ingredients": "ingredients", "/api/recipes": "recipes",
         "/api/recipe": "recipe", "/api/settings": "settings_page", "/api/prefs": "prefs", "/api/days": "days",
+        "/api/plan": "plan", "/api/plan/candidates": "plan_candidates",
     }
     POST_ROUTES = {
         "/api/ingredients/save": "save_ingredient", "/api/ingredients/delete": "delete_ingredient",
         "/api/recipes/save": "save_recipe", "/api/recipes/delete": "delete_recipe",
         "/api/recipes/favourite": "favourite", "/api/settings/save": "save_settings",
+        "/api/plan/create": "plan_create", "/api/plan/delete": "plan_delete", "/api/plan/suggest": "plan_suggest",
+        "/api/plan/people": "plan_people", "/api/plan/status": "plan_status", "/api/plan/day": "plan_day",
+        "/api/plan/session/save": "session_save", "/api/plan/session/delete": "session_delete",
+        "/api/plan/session/lock": "session_lock", "/api/plan/session/swap": "session_swap",
     }
 
 

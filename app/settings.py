@@ -217,7 +217,8 @@ class Settings:
     # ---------------- weekday or weekend ----------------
     def days(self, start: date, n: int, *, calendar_events: list[dict] | None = None) -> dict:
         """Day type for n days from start, with the reason in both languages.
-        In order of priority: holiday period, calendar day off, public holiday, Saturday/Sunday."""
+        In order of priority: changed by hand in the planner, holiday period, calendar day off,
+        public holiday, Saturday/Sunday."""
         s = self.values()
         end = start + timedelta(days=n - 1)
         cals = []
@@ -236,11 +237,17 @@ class Settings:
                   for d, k in holidays.public_holidays(year) if k not in s["holidays_off"]}
         periods = self.db.query("SELECT name_fi, name_en, start, end FROM holiday_periods WHERE end >= ? AND start <= ?",
                                 (start.isoformat(), end.isoformat()))
+        manual = {r["date"]: r["type"] for r in self.db.query(
+            "SELECT date, type FROM day_overrides WHERE date BETWEEN ? AND ?", (start.isoformat(), end.isoformat()))}
         out = []
         for i in range(n):
             d = start + timedelta(days=i)
             iso = d.isoformat()
             period = next((p for p in periods if p["start"] <= iso <= p["end"]), None)
+            if iso in manual:
+                out.append({"date": iso, "weekday": DAY_KEYS[d.weekday()], "type": manual[iso], "source": "manual",
+                            "fi": "Muutettu käsin", "en": "Changed by hand"})
+                continue
             if period:
                 kind, why = "period", [period["name_fi"] or period["name_en"], period["name_en"] or period["name_fi"]]
             elif iso in off_by_calendar:
