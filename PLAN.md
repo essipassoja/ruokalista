@@ -344,6 +344,11 @@ What we've cooked before comes from confirmed plans.
    regular items and the ticks are stored (`grocery_items`, `grocery_ticks`). Regular items are edited on the grocery
    list page (Settings links there). Pieces are rounded up to whole ones; package sizes come in step 7.*
 6. **Holiday food**: holiday labels, holiday meals with several dishes, cooking ahead, holiday baking, order-ahead reminders.
+   *Done. New Year is 31.12.–1.1. and May Day 30.4.–1.5., so the eve's dinner and sima can belong to them; Laskiainen
+   is built in (its date moves with Easter). Built-in holidays can be switched off and their holiday meals changed;
+   their dates are always worked out. Food goes to the first holiday lunch or dinner and covers the later holiday
+   meals while it keeps. When fresh food cooked ahead doesn't fit the shopping windows, the extra run moves to a day
+   that fits them all.*
 7. **Extras**: today's menu on sahkovahti, history and favourites, own photos, rounding to package sizes, import from web address.
 
 Tests with `python3 -m unittest discover -s tests`, like sahkovahti: public holiday dates, day types, portion

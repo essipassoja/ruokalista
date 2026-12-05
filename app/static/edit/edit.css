@@ -44,3 +44,11 @@
 .savebar { position: sticky; bottom: 0; z-index: 5; display: flex; gap: 10px; align-items: center; padding: 12px 0 calc(12px + env(safe-area-inset-bottom, 0px));
   background: linear-gradient(to bottom, transparent, var(--bg) 30%); }
 .savebar .spacer { flex: 1; }
+
+/* holidays */
+.hol-list { display: grid; gap: 6px; }
+.hol-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 4px 0;
+  border-bottom: 1px dashed var(--border); }
+.hol-row:not(.on) > .bi { color: var(--text-2); }
+.hol-row.on > .bi { font-weight: 650; }
+.hol-row .seg button { min-height: 34px; padding: 2px 10px; font-size: 14px; }

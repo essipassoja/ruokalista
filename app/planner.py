@@ -11,6 +11,11 @@ preserving are sessions without slots, on a day or "sometime this week".
 
 Food that spoils easily is cooked at most N days after a shopping trip: the main shop, or the extra
 run in the middle of the week. Everything the page shows is worked out here, in view().
+
+Holiday food: a holiday meal in the period (e.g. Christmas Eve dinner) gets all of that holiday's
+"always" dishes, cooked ahead when the recipe says so; "sometimes" dishes and holiday baking and
+drinks are offered as tick boxes. Holiday recipes skip the season and weekday/weekend rules, and are
+only suggested during their holiday.
 """
 from __future__ import annotations
 
@@ -20,6 +25,7 @@ import random
 from datetime import date, timedelta
 
 from .db import DB
+from .holiday_food import HolidayFood
 from .settings import DAY_KEYS, Settings
 from .store import Store, _id
 
@@ -56,6 +62,7 @@ def en_date(d: date) -> str:
 class Planner:
     def __init__(self, db: DB, store: Store, settings: Settings, rng: random.Random | None = None):
         self.db, self.store, self.settings = db, store, settings
+        self.food = HolidayFood(db)
         self.rng = rng or random.Random()
 
     # ================================================================ the period
@@ -175,7 +182,7 @@ class Planner:
         return p
 
     def _sessions(self, plan_id: int) -> list[dict]:
-        rows = self.db.query("SELECT id, recipe_id, cook_date, locked, scale FROM sessions WHERE plan_id=? ORDER BY id",
+        rows = self.db.query("SELECT id, recipe_id, cook_date, locked, scale, holiday FROM sessions WHERE plan_id=? ORDER BY id",
                              (plan_id,))
         slots = self.db.query("SELECT s.session_id, s.date, s.meal FROM session_slots s JOIN sessions x ON x.id=s.session_id "
                               "WHERE x.plan_id=?", (plan_id,))
@@ -199,9 +206,40 @@ class Planner:
                                "WHERE p.status='confirmed' AND p.id<>? AND x.cook_date>=? AND x.cook_date<? "
                                "GROUP BY x.recipe_id", (p["id"], since, p["start"])):
             history[r["recipe_id"]] = r["last"]
-        return {"plan": p, "frame": fr, "settings": s, "members": self.settings.members(), "recipes": recipes,
-                "attendance": p["attendance"], "guests": p["guests"], "history": history,
-                "day": {d["date"]: d for d in fr["days"]}, "sessions": self._sessions(p["id"])}
+        hols = self.food.occurrences(start, date.fromisoformat(fr["end"]))
+        festive: dict[str, set] = {}             # date → the holidays on that day
+        for hol in hols:
+            d, last = date.fromisoformat(hol["first"]), date.fromisoformat(hol["last"])
+            while d <= last:
+                festive.setdefault(d.isoformat(), set()).add(hol["key"])
+                d += timedelta(days=1)
+        ctx = {"plan": p, "frame": fr, "settings": s, "members": self.settings.members(), "recipes": recipes,
+               "attendance": p["attendance"], "guests": p["guests"], "history": history,
+               "day": {d["date"]: d for d in fr["days"]}, "sessions": self._sessions(p["id"]),
+               "holidays": hols, "festive": festive}
+        self._move_extra_run(ctx)
+        return ctx
+
+    def _move_extra_run(self, ctx):
+        """When fresh food is cooked too late for both the main shop and the usual extra run day
+        (a ham made the day before Christmas Eve), the extra run moves to a day that fits them all."""
+        fr = ctx["frame"]
+        cooks = sorted({x["cook_date"] for x in ctx["sessions"] if x["cook_date"] and x["cook_date"] > fr["main_until"]
+                        and ctx["recipes"].get(x["recipe_id"], {}).get("perishable")})
+        if not cooks or all(self._fresh_window(ctx, c) == "extra" for c in cooks):
+            return
+        fresh = ctx["settings"]["perishable_days"]
+        d = date.fromisoformat(cooks[0])
+        while d.isoformat() > fr["main_until"]:
+            if (date.fromisoformat(cooks[-1]) - d).days <= fresh:
+                fr["extra_run"] = {"date": d.isoformat(), "until": (d + timedelta(days=fresh)).isoformat(), "moved": True}
+                return
+            d -= timedelta(days=1)
+
+    @staticmethod
+    def _its_holiday(ctx, r: dict, day: str | None) -> bool:
+        """Is the day one of the recipe's own holidays?"""
+        return bool(day and r.get("holidays") and set(r["holidays"]) & ctx["festive"].get(day, set()))
 
     # ================================================================ the rules
     def _fresh_window(self, ctx, cook: str | None) -> str:
@@ -220,11 +258,14 @@ class Planner:
         meal_kind = r["category"] in ("food", "breakfast")
         window = self._fresh_window(ctx, cook) if r["perishable"] else "main"
         others = [x for x in ctx["sessions"] if x["id"] != session_id]
+        # holiday food on its holiday skips the season and weekday/weekend rules
+        festive = self._its_holiday(ctx, r, slots[0][0] if slots else cook) or self._its_holiday(ctx, r, cook)
         if r["category"] == "food":
-            if r["season"] not in ("any", s["season_mode"]):
+            if r["season"] not in ("any", s["season_mode"]) and not festive:
                 w.append(warn("season", "Talviruokaa kesätilassa" if r["season"] == "winter" else "Kesäruokaa talvitilassa",
                               "Winter food in summer mode" if r["season"] == "winter" else "Summer food in winter mode"))
-            if cook and cook in ctx["day"] and r["day_type"] != "either" and ctx["day"][cook]["type"] != r["day_type"]:
+            if cook and cook in ctx["day"] and r["day_type"] != "either" and ctx["day"][cook]["type"] != r["day_type"] \
+                    and not festive:
                 w.append(warn("day_type", "Viikonloppuruokaa arkipäivänä" if r["day_type"] == "weekend" else "Arkiruokaa viikonloppuna",
                               "Weekend food on a weekday" if r["day_type"] == "weekend" else "Weekday food at the weekend"))
             if r["not_for_kids"]:
@@ -237,7 +278,7 @@ class Planner:
                           "Spoils easily: too long after a shopping trip"))
         if any(x["recipe_id"] == r["id"] for x in others) and r["category"] == "food":
             w.append(warn("in_plan", "On jo tällä viikolla", "Already on this week's menu"))
-        elif r["id"] in ctx["history"] and r["category"] == "food":
+        elif r["id"] in ctx["history"] and r["category"] == "food" and not festive:
             last = date.fromisoformat(ctx["history"][r["id"]])
             w.append(warn("repeat", f"Syötiin viimeksi {fi_date(last)}", f"Last cooked {en_date(last)}"))
         if meal_kind and cook:
@@ -294,12 +335,13 @@ class Planner:
                     extra_items.setdefault(g["id"], {**g, "recipes": []})["recipes"].append(
                         {"fi": r["name_fi"], "en": r["name_en"]})
             sessions.append({
-                "id": x["id"], "recipe_id": r["id"], "cook_date": x["cook_date"], "locked": x["locked"],
+                "id": x["id"], "recipe_id": r["id"], "cook_date": x["cook_date"], "locked": x["locked"], "holiday": x["holiday"],
                 "slots": [{"date": d, "meal": m} for d, m in x["slots"]], "scale": scale, "scale_set": bool(x["scale"]),
                 "portions_needed": round(need, 2), "people": people, "piltti": piltti if s["piltti"] else 0,
                 "window": chk["window"], "warnings": chk["warnings"],
                 "recipe": {k: r[k] for k in ("name_fi", "name_en", "category", "portions", "perishable", "not_for_kids",
-                                              "reheats", "keeps_days", "main_ingredient", "favourite", "day_type", "season")},
+                                              "reheats", "keeps_days", "main_ingredient", "favourite", "day_type", "season",
+                                              "cook_ahead")},
             })
         slots, warnings = [], []
         first = self.slots_of(fr)[0] if self.slots_of(fr) else None
@@ -330,9 +372,123 @@ class Planner:
             "plan": {"id": p["id"], "status": p["status"], "attendance": p["attendance"], "guests": p["guests"],
                      "sessions": sessions, "slots": slots, "warnings": warnings, "kids_count": kids,
                      "piltti": piltti_total,
-                     "extra_run": {"date": x["date"], "items": list(extra_items.values())} if x and extra_items else None},
+                     "extra_run": {"date": x["date"], "items": list(extra_items.values())} if x and extra_items else None,
+                     "holidays": self._holiday_view(ctx), "reminders": self._reminders(ctx)},
             "defaults": self.default_attendance(fr, ctx["members"]),
         }
+
+    # ================================================================ holiday food
+    def _holiday_view(self, ctx) -> list[dict]:
+        """Each holiday in the period, with every recipe labelled for it and whether it's in the plan."""
+        out = []
+        for hol in ctx["holidays"]:
+            dishes = []
+            for r in ctx["recipes"].values():
+                mode = r["holidays"].get(hol["key"])
+                if not mode:
+                    continue
+                sids = [x["id"] for x in ctx["sessions"] if x["recipe_id"] == r["id"] and x["holiday"] == hol["key"]]
+                dishes.append({"recipe_id": r["id"], "fi": r["name_fi"], "en": r["name_en"], "category": r["category"],
+                               "mode": mode, "sessions": sids, "fits": self._place(ctx, hol, r) is not None})
+            dishes.sort(key=lambda x: (x["mode"] != "always", x["category"], (x["fi"] or x["en"]).lower()))
+            out.append({"key": hol["key"], "fi": hol["fi"], "en": hol["en"], "first": hol["first"], "last": hol["last"],
+                        "meals": [{"date": d, "meal": m} for d, m in hol["meals"]], "dishes": dishes})
+        return out
+
+    def _reminders(self, ctx) -> list[dict]:
+        """"Order the ham 2 weeks before": shown from that many days before the holiday until it."""
+        fr = ctx["frame"]
+        start, end = date.fromisoformat(fr["start"]), date.fromisoformat(fr["end"])
+        out = []
+        for hol in self.food.occurrences(start, start + timedelta(days=130)):
+            first = date.fromisoformat(hol["first"])
+            for r in ctx["recipes"].values():
+                if hol["key"] not in r["holidays"] or not r["order_days"] or not (r["order_fi"] or r["order_en"]):
+                    continue
+                by = first - timedelta(days=r["order_days"])
+                if by <= end and first >= start:
+                    out.append({"recipe_id": r["id"], "fi": r["name_fi"], "en": r["name_en"], "note_fi": r["order_fi"],
+                                "note_en": r["order_en"], "by": by.isoformat(), "holiday_fi": hol["fi"],
+                                "holiday_en": hol["en"], "date": hol["first"], "mode": r["holidays"][hol["key"]]})
+        return sorted(out, key=lambda x: (x["by"], x["fi"]))
+
+    def _place(self, ctx, hol: dict, r: dict) -> tuple[str | None, list] | None:
+        """Where a holiday dish goes: (cooking day, meals). Food goes to the first lunch or dinner
+        that is a holiday meal, a breakfast recipe to the holiday breakfast; reheating food also
+        covers the holiday's later lunches and dinners while it keeps. Baking and drinks have no
+        meal: they're made on the first day (or ahead). None: the holiday meal isn't in this period."""
+        fr = ctx["frame"]
+        days = [d["date"] for d in fr["days"]]
+        open_slots = set(self.slots_of(fr))
+        cat = r["category"]
+        ahead = timedelta(days=r.get("cook_ahead") or 0)
+
+        def cook_on(day: str) -> str:
+            c = (date.fromisoformat(day) - ahead).isoformat()
+            return max(c, days[0])                        # not before the period starts
+
+        if cat in ("baked", "drink", "preserve"):
+            day = hol["first"] if hol["first"] in days else (days[0] if hol["first"] < days[0] <= hol["last"] else None)
+            return (cook_on(day), []) if day else None
+        if cat == "breakfast":
+            target = next(((d, m) for d, m in hol["meals"] if m == "breakfast" and d in days), None)
+        else:
+            target = next(((d, m) for d, m in hol["meals"] if m in ("lunch", "dinner") and (d, m) in open_slots), None)
+        if not target:
+            return None
+        cook = cook_on(target[0])
+        slots = [target]
+        if cat == "food" and r["reheats"]:
+            c = date.fromisoformat(cook)
+            for d, m in self.slots_of(fr):
+                if (d, MEALS.index(m)) > (target[0], MEALS.index(target[1])) and d <= hol["last"] \
+                        and (date.fromisoformat(d) - c).days <= r["keeps_days"]:
+                    slots.append((d, m))
+        return cook, slots
+
+    def _add_holiday_food(self, plan_id, only: str | None = None):
+        """Every "always" dish of the period's holidays (not baking or drinks: those are offered)."""
+        ctx = self._context(self._plan(plan_id))
+        for hol in ctx["holidays"]:
+            if only and hol["key"] != only:
+                continue
+            for r in ctx["recipes"].values():
+                if r["holidays"].get(hol["key"]) != "always" or r["category"] not in ("food", "breakfast"):
+                    continue
+                if any(x["recipe_id"] == r["id"] and x["holiday"] == hol["key"] for x in ctx["sessions"]):
+                    continue
+                place = self._place(ctx, hol, r)
+                if place:
+                    self._insert_holiday(plan_id, r["id"], hol["key"], *place)
+
+    def _insert_holiday(self, plan_id, recipe_id, key, cook, slots) -> int:
+        with self.db.tx() as c:
+            sid = c.execute("INSERT INTO sessions(plan_id, recipe_id, cook_date, locked, holiday) VALUES(?,?,?,1,?)",
+                            (plan_id, recipe_id, cook, key)).lastrowid
+            c.executemany("INSERT INTO session_slots(session_id, date, meal) VALUES(?,?,?)", [(sid, d, m) for d, m in slots])
+        return sid
+
+    def holiday_dish(self, body: dict) -> dict:
+        """Tick a holiday dish on or off: {"plan_id", "holiday", "recipe_id", "on"}."""
+        p = self._plan(body.get("plan_id"))
+        ctx = self._context(p)
+        hol = next((x for x in ctx["holidays"] if x["key"] == body.get("holiday")), None)
+        if not hol:
+            raise ValueError("Juhla ei ole tällä jaksolla / The holiday isn't in this period")
+        r = ctx["recipes"].get(_id(body.get("recipe_id"), "recipe_id"))
+        if not r:
+            raise ValueError("Reseptiä ei löydy / Recipe not found")
+        have = [x["id"] for x in ctx["sessions"] if x["recipe_id"] == r["id"] and x["holiday"] == hol["key"]]
+        if body.get("on"):
+            if not have:
+                place = self._place(ctx, hol, r)
+                if not place:
+                    raise ValueError("Juhla-ateria ei ole tällä jaksolla / The holiday meal isn't in this period")
+                self._insert_holiday(p["id"], r["id"], hol["key"], *place)
+        elif have:
+            with self.db.tx() as c:
+                c.executemany("DELETE FROM sessions WHERE id=?", [(i,) for i in have])
+        return self.view(p["id"])
 
     def _perishables(self, recipe_id: int) -> list[dict]:
         return self.db.query("SELECT DISTINCT g.id, g.name_fi AS fi, g.name_en AS en FROM recipe_items i "
@@ -354,6 +510,7 @@ class Planner:
         with self.db.tx() as c:
             plan_id = c.execute("INSERT INTO plans(start, shop_day, attendance, guests) VALUES(?,?,?,?)",
                                 (start.isoformat(), shop_day, json.dumps(att), json.dumps(guests))).lastrowid
+        self._add_holiday_food(plan_id)
         if body.get("suggest", True):
             self.suggest(plan_id)
         return self.view(plan_id)
@@ -520,7 +677,7 @@ class Planner:
         (breakfasts, baking, drinks, preserving) stay."""
         p = self._plan(plan_id)
         with self.db.tx() as c:
-            c.execute("DELETE FROM sessions WHERE plan_id=? AND locked=0 AND recipe_id IN "
+            c.execute("DELETE FROM sessions WHERE plan_id=? AND locked=0 AND holiday IS NULL AND recipe_id IN "
                       "(SELECT id FROM recipes WHERE category='food')", (p["id"],))
         ctx = self._context(p)
         covered = {sl for x in ctx["sessions"] for sl in x["slots"]}
@@ -566,10 +723,12 @@ class Planner:
             d = date.fromisoformat(day)
             for back in back_days:
                 prev = (d - timedelta(days=back)).isoformat()
-                x = next((s for s in ctx["sessions"] if (prev, "dinner") in s["slots"] and s["cook_date"] == prev
+                # the dish whose dinner that was (cooked that day, or ahead of time for a holiday)
+                x = next((s for s in ctx["sessions"] if s["slots"] and s["slots"][0] == (prev, "dinner") and s["cook_date"]
                           and (only is None or s["id"] == only)), None)
                 r = ctx["recipes"].get(x["recipe_id"]) if x else None
-                if r and r["category"] == "food" and r["reheats"] and r["keeps_days"] >= back:
+                if r and r["category"] == "food" and r["reheats"] and \
+                        r["keeps_days"] >= (d - date.fromisoformat(x["cook_date"])).days:
                     adds.append((x["id"], day, "lunch"))
                     x["slots"].append((day, "lunch"))
                     covered.add((day, "lunch"))
@@ -594,6 +753,8 @@ class Planner:
             for r in ctx["recipes"].values():
                 if r["category"] != "food" or r["id"] in exclude:
                     continue
+                if r["holidays"] and not self._its_holiday(ctx, r, cook):
+                    continue                     # holiday food only on its holiday
                 chk = self.check(ctx, r, cook, slots)
                 codes = {x["code"] for x in chk["warnings"]}
                 if codes & {"season", "day_type", "perishable", "kids", "in_plan"}:

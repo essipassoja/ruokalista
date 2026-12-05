@@ -64,3 +64,49 @@ def public_holidays(year: int) -> list[tuple[date, str]]:
         (date(year, 12, 26), "boxing_day"),
     ]
     return sorted(days)
+
+
+# ---------------- holidays with their own food ----------------
+# Not the same list as the public holidays above (those decide weekday or weekend): these are the
+# times we cook something special. key: Finnish, English, default holiday meals as (day index from
+# the first day, meal). Their dates are worked out for each year in food_holiday_dates().
+FOOD_HOLIDAYS = {
+    "joulu": ("Joulu", "Christmas", [(0, "breakfast"), (0, "dinner")]),          # 24.–26.12.
+    "uusivuosi": ("Uusivuosi", "New Year", [(0, "dinner")]),                      # 31.12.–1.1.
+    "laskiainen": ("Laskiainen", "Shrove Tuesday", [(0, "dinner")]),              # Easter − 47 days
+    "paasiainen": ("Pääsiäinen", "Easter", [(2, "dinner")]),                      # Good Friday – Easter Monday
+    "vappu": ("Vappu", "May Day", [(1, "lunch")]),                                # 30.4.–1.5.
+    "juhannus": ("Juhannus", "Midsummer", [(0, "dinner")]),                       # Midsummer Eve – Day
+    "itsenaisyyspaiva": ("Itsenäisyyspäivä", "Independence Day", [(0, "dinner")]),
+}
+
+
+def food_holiday_dates(key: str, year: int) -> tuple[date, date]:
+    """First and last day of a built-in food holiday that starts in the given year."""
+    e = easter(year)
+    midsummer = _weekday_between(year, 6, 20, 5)
+    return {
+        "joulu": (date(year, 12, 24), date(year, 12, 26)),
+        "uusivuosi": (date(year, 12, 31), date(year + 1, 1, 1)),
+        "laskiainen": (e - timedelta(days=47), e - timedelta(days=47)),
+        "paasiainen": (e - timedelta(days=2), e + timedelta(days=1)),
+        "vappu": (date(year, 4, 30), date(year, 5, 1)),
+        "juhannus": (midsummer - timedelta(days=1), midsummer),
+        "itsenaisyyspaiva": (date(year, 12, 6), date(year, 12, 6)),
+    }[key]
+
+
+def own_dates(start: str, end: str, year: int) -> tuple[date, date] | None:
+    """An own holiday's days in a year: "MM-DD" repeats every year, "YYYY-MM-DD" is once.
+    A range over the new year (28.12.–2.1.) continues into the next year."""
+    if len(start) == 5:
+        try:
+            first = date(year, int(start[:2]), int(start[3:]))
+            last = date(year, int(end[:2]), int(end[3:]))
+        except ValueError:          # 29.2. in a year without it
+            return None
+        if last < first:
+            last = date(year + 1, last.month, last.day)
+        return first, last
+    first, last = date.fromisoformat(start), date.fromisoformat(end)
+    return (first, last) if first.year == year else None

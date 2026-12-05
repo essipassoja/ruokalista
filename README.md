@@ -41,7 +41,16 @@ gets learned along the way. The full plan is in [PLAN.md](PLAN.md).
   due are offered already ticked. An own item added three weeks in a row is offered as a regular item.
   Preserving recipes only put what we buy on the list, not the garden produce; "not for kids" meals add Piltti jars.
 
-Coming next: holiday food. See [PLAN.md](PLAN.md) § 12.
+- **Holiday food**: recipes are marked for Christmas, New Year, Shrove Tuesday, Easter, May Day, Midsummer,
+  Independence Day or our own holidays (birthdays…), as **always** or **sometimes**. A week with a holiday meal
+  (e.g. Christmas Eve breakfast and dinner, changeable in Settings) gets all the always-dishes on that meal, with
+  their leftovers for the next holiday days; sometimes-dishes, holiday baking and drinks are tick boxes. Dishes can be
+  **made ahead** (casseroles two days, ham one), and shopping follows the day they're made: if fresh food is then
+  cooked too late for the usual extra run, the extra run moves to a day that fits. Holiday recipes skip the
+  summer/winter and weekday/weekend rules and are only suggested during their holiday. "Order the ham" reminders
+  show on the menu the chosen number of days before.
+
+Coming next: the extras (today's menu, photos, package sizes, import from a web address). See [PLAN.md](PLAN.md) § 12.
 
 It runs with **only Python 3.11+, no packages to install** (on **Windows** also run `pip install tzdata`).
 
@@ -114,8 +123,10 @@ All JSON. Changes are `POST` with `Content-Type: application/json`.
 | `GET /api/ingredients` | the ingredient dictionary, with how many recipes use each |
 | `POST /api/ingredients/save` | add or change an ingredient |
 | `POST /api/ingredients/delete` | `{"id": N}`; refused while a recipe uses it |
+| `GET /api/holidays` | holidays with their own food (built-in and our own), their meals and next dates |
+| `POST /api/plan/holiday` | `{"plan_id", "holiday", "recipe_id", "on"}`: a holiday dish on or off |
 | `GET /api/settings` | settings, family members, holiday periods, public holidays |
-| `POST /api/settings/save` | `{"settings": {...}, "members": [...], "periods": [...]}`, all saved together |
+| `POST /api/settings/save` | `{"settings": {...}, "members": [...], "periods": [...], "food_holidays"?: [...]}`, all saved together |
 | `GET /api/days?from=YYYY-MM-DD&days=N` | weekday or weekend for each day, with the reason, and calendar status |
 | `GET /api/prefs` | default language and season mode (nothing secret) |
 | `GET /api/plan?start=YYYY-MM-DD` | a period's plan (a Saturday; default: the current one), or the "who's home" defaults |
@@ -153,7 +164,8 @@ app/
   settings.py      settings, family members, holiday periods; weekday or weekend for each day
   planner.py       the weekly menu: who eats, cooking sessions and leftovers, the rules, suggesting
   groceries.py     the grocery list: adding amounts up, units, regular and own items, ticks
-  holidays.py      Finnish public holidays for any year
+  holidays.py      Finnish public holidays and holiday food dates for any year
+  holiday_food.py  holidays with their own food: built-in and our own, holiday meals
   ical.py          calendars from iCal addresses (copied from sahkovahti)
   vocab.py         fixed choices (categories, sections, units…) in both languages
   seed.py          starter ingredients for a new database

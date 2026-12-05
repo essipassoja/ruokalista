@@ -152,6 +152,30 @@ MIGRATIONS = [
         PRIMARY KEY (plan_id, key)
     );
     """,
+    # 5: holiday food. The built-in holidays (holidays.FOOD_HOLIDAYS) get a row here only once
+    # something about them is changed in settings; our own holidays always have one.
+    """
+    CREATE TABLE holidays (
+        key      TEXT PRIMARY KEY,                -- a built-in's key (joulu…), or own_N
+        name_fi  TEXT NOT NULL DEFAULT '',
+        name_en  TEXT NOT NULL DEFAULT '',
+        start    TEXT,                            -- own: MM-DD every year, or YYYY-MM-DD once; built-in: NULL
+        end      TEXT,
+        meals    TEXT,                            -- JSON [[day index, meal], ...]; NULL = the built-in default
+        active   INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE recipe_holidays (
+        recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+        holiday   TEXT NOT NULL,
+        mode      TEXT NOT NULL DEFAULT 'sometimes',   -- always | sometimes
+        PRIMARY KEY (recipe_id, holiday)
+    );
+    ALTER TABLE recipes ADD COLUMN cook_ahead INTEGER NOT NULL DEFAULT 0;   -- made this many days before it's eaten
+    ALTER TABLE recipes ADD COLUMN order_days INTEGER;                      -- order or buy this many days before the holiday
+    ALTER TABLE recipes ADD COLUMN order_fi TEXT NOT NULL DEFAULT '';
+    ALTER TABLE recipes ADD COLUMN order_en TEXT NOT NULL DEFAULT '';
+    ALTER TABLE sessions ADD COLUMN holiday TEXT;                           -- added as this holiday's food
+    """,
 ]
 
 

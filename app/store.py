@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from . import vocab
+from . import holidays, vocab
 from .db import DB
 
 MAX_NAME = 120
@@ -154,6 +154,8 @@ class Store:
         rows = self.db.query(
             "SELECT r.id, r.name_fi, r.name_en, r.category, r.day_type, r.season, r.portions, r.not_for_kids, "
             "r.main_ingredient, r.prep_min, r.cook_min, r.favourite, r.updated, r.keeps_days, r.reheats, "
+            "r.cook_ahead, r.order_days, r.order_fi, r.order_en, "
+            "(SELECT group_concat(h.holiday || ':' || h.mode) FROM recipe_holidays h WHERE h.recipe_id=r.id) AS holidays, "
             "EXISTS(SELECT 1 FROM recipe_items i JOIN ingredients g ON g.id=i.ingredient_id "
             "       WHERE i.recipe_id=r.id AND g.perishable) AS perishable, "
             "(SELECT group_concat(g.name_fi || '|' || g.name_en, '|') FROM recipe_items i "
@@ -164,6 +166,7 @@ class Store:
                 r[k] = bool(r[k])
             # for searching recipes by what's in them ("lohi" finds the salmon soup)
             r["ingredient_names"] = [n for n in (r["ingredient_names"] or "").split("|") if n]
+            r["holidays"] = dict(x.split(":") for x in (r["holidays"] or "").split(",") if x)
         return rows
 
     def recipe(self, rec_id) -> dict:
@@ -184,6 +187,8 @@ class Store:
         r["perishable"] = any(it["perishable"] for it in r["items"])
         r["steps"] = self.db.query("SELECT text_fi, text_en FROM recipe_steps WHERE recipe_id=? ORDER BY pos",
                                    (rec_id,))
+        r["holidays"] = {h["holiday"]: h["mode"] for h in self.db.query(
+            "SELECT holiday, mode FROM recipe_holidays WHERE recipe_id=?", (rec_id,))}
         return r
 
     def _check_recipe(self, d: dict) -> tuple[dict, list, list]:
@@ -207,6 +212,9 @@ class Store:
             "favourite": _bool(d, "favourite"),
             "notes": _text(d, "notes", MAX_TEXT),
             "source_url": _text(d, "source_url", 500),
+            "cook_ahead": _number(d, "cook_ahead", 0, 14, whole=True) if d.get("cook_ahead") not in (None, "") else 0,
+            "order_days": _number(d, "order_days", 1, 120, optional=True, whole=True),
+            "order_fi": _text(d, "order_fi", 300), "order_en": _text(d, "order_en", 300),
         }
         if r["source_url"] and not re.match(r"https?://", r["source_url"]):
             raise ValueError("Lähteen osoitteen pitää alkaa http:// tai https:// / "
@@ -240,8 +248,22 @@ class Store:
                 steps.append((fi, en))
         return r, items, steps
 
+    def _check_holidays(self, d: dict) -> dict[str, str]:
+        """{holiday key: always | sometimes}: the holidays the recipe belongs to."""
+        v = d.get("holidays") or {}
+        if not isinstance(v, dict):
+            raise ValueError("holidays: virheellinen / invalid")
+        known = set(holidays.FOOD_HOLIDAYS) | {r["key"] for r in self.db.query("SELECT key FROM holidays")}
+        for k, mode in v.items():
+            if k not in known:
+                raise ValueError(f"Tuntematon juhla / Unknown holiday {k!r}")
+            if mode not in ("always", "sometimes"):
+                raise ValueError("Juhla: aina tai joskus / Holiday: always or sometimes")
+        return dict(v)
+
     def save_recipe(self, d: dict) -> dict:
         r, items, steps = self._check_recipe(d)
+        labels = self._check_holidays(d)
         rec_id = _id(d["id"], "id") if d.get("id") else None
         cols = list(r)
         with self.db.tx() as c:
@@ -263,6 +285,9 @@ class Store:
                           "VALUES(?,?,?,?,?,?,?)", [(rec_id, n, *it) for n, it in enumerate(items)])
             c.executemany("INSERT INTO recipe_steps(recipe_id, pos, text_fi, text_en) VALUES(?,?,?,?)",
                           [(rec_id, n, *st) for n, st in enumerate(steps)])
+            c.execute("DELETE FROM recipe_holidays WHERE recipe_id=?", (rec_id,))
+            c.executemany("INSERT INTO recipe_holidays(recipe_id, holiday, mode) VALUES(?,?,?)",
+                          [(rec_id, k, m) for k, m in labels.items()])
         return self.recipe(rec_id)
 
     def set_favourite(self, rec_id, favourite) -> dict:

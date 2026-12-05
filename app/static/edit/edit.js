@@ -4,6 +4,7 @@
   const m = location.pathname.match(/^\/recipes\/(\d+)\/edit$/);
   const recipeId = m ? Number(m[1]) : null;
   let V, ING = new Map();          // ingredient id -> ingredient
+  let HOL = [];                    // holidays with their own food
   let rec = { category: "food", day_type: "either", season: "any", main_ingredient: "" };
   let items = [], steps = [];      // the lines being edited
   let dirty = false;
@@ -24,6 +25,22 @@
     // planning details only for the categories they apply to
     document.querySelectorAll("[data-for]").forEach((el) => { el.hidden = !el.dataset.for.split(" ").includes(rec.category); });
     $("planPanel").hidden = !["food", "breakfast"].includes(rec.category);
+    drawHolidays();
+  }
+
+  // ---------------- holidays: always / sometimes ----------------
+  function drawHolidays() {
+    rec.holidays = rec.holidays || {};
+    const modes = [{ key: "", fi: "–", en: "–" }, { key: "always", fi: "Aina", en: "Always" }, { key: "sometimes", fi: "Joskus", en: "Sometimes" }];
+    const shown = HOL.filter((x) => x.active || rec.holidays[x.key]);
+    $("holidays").replaceChildren(...shown.map((x) => h("div", { class: "hol-row" + (rec.holidays[x.key] ? " on" : "") },
+      L.bi(x.fi, x.en, { inline: true }),
+      h("div", { class: "seg", role: "radiogroup", "aria-label": L.text(x.fi, x.en) }, modes.map((m) => {
+        const on = (rec.holidays[x.key] || "") === m.key;
+        return h("button", { type: "button", role: "radio", "aria-checked": String(on), class: on ? "on" : "",
+          onclick: () => { if (m.key) rec.holidays[x.key] = m.key; else delete rec.holidays[x.key]; touch(); drawHolidays(); } },
+        L.bi(m.fi, m.en, { inline: true }));
+      })))));
   }
 
   const both = (x) => (L.main === "fi" ? `${x.fi} / ${x.en}` : `${x.en} / ${x.fi}`);
@@ -148,6 +165,10 @@
     $("reheats").checked = rec.reheats ?? true;
     $("not_for_kids").checked = !!rec.not_for_kids;
     $("favourite").checked = !!rec.favourite;
+    $("cook_ahead").value = rec.cook_ahead ?? 0;
+    $("order_days").value = rec.order_days ?? "";
+    $("order_fi").value = rec.order_fi || "";
+    $("order_en").value = rec.order_en || "";
     mainSelect();
   }
   function mainSelect() {
@@ -175,6 +196,8 @@
       reheats: $("reheats").checked, not_for_kids: $("not_for_kids").checked, favourite: $("favourite").checked,
       prep_min: num(val("prep_min")), cook_min: num(val("cook_min")),
       source_url: val("source_url").trim(), notes: val("notes"),
+      holidays: rec.holidays || {}, cook_ahead: num(val("cook_ahead")) ?? 0, order_days: num(val("order_days")),
+      order_fi: val("order_fi"), order_en: val("order_en"),
       items: lines, steps: steps.map((s) => ({ text_fi: s.text_fi || "", text_en: s.text_en || "" })),
     };
   }
@@ -207,9 +230,10 @@
 
   async function load() {
     try {
-      const [v, ings, r] = await Promise.all([vocab(), api.get("/api/ingredients"),
-        recipeId ? api.get(`/api/recipe?id=${recipeId}`) : Promise.resolve(null)]);
+      const [v, ings, r, hol] = await Promise.all([vocab(), api.get("/api/ingredients"),
+        recipeId ? api.get(`/api/recipe?id=${recipeId}`) : Promise.resolve(null), api.get("/api/holidays")]);
       V = v;
+      HOL = hol.holidays;
       ING = new Map(ings.ingredients.map((g) => [g.id, g]));
       if (r) {
         rec = r;

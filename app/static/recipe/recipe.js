@@ -4,7 +4,7 @@
 (function () {
   const id = Number(location.pathname.split("/")[2]);
   const TICKS = `ruokalista.ticks.${id}`, PORTIONS = `ruokalista.portions.${id}`;
-  let V, R, portions;
+  let V, R, portions, HOL = [];
   let ticks = JSON.parse(sessionStorage.getItem(TICKS) || '{"items":[],"steps":[]}');
   let cookAt = 0;
 
@@ -159,6 +159,14 @@
       time("prep", R.prep_min), time("cooking_time", R.cook_min),
       meal ? h("span", { class: "badge" }, L.bi(`Säilyy ${R.keeps_days} pv`, `Keeps ${R.keeps_days} days`, { inline: true })) : null,
       meal && R.reheats ? h("span", { class: "badge" }, "↻ ", L.t("reheats", { inline: true })) : null,
+      ...Object.entries(R.holidays || {}).map(([k, mode]) => {
+        const x = HOL.find((y) => y.key === k);
+        return x ? h("span", { class: "badge hol" }, "✶ ", L.bi(x.fi, x.en, { inline: true }), " · ",
+          L.t(mode === "always" ? "hol_always" : "hol_sometimes", { inline: true })) : null;
+      }),
+      R.cook_ahead ? h("span", { class: "badge" }, L.bi(`Tehdään ${R.cook_ahead} pv etukäteen`, `Made ${R.cook_ahead} day${R.cook_ahead > 1 ? "s" : ""} ahead`, { inline: true })) : null,
+      R.order_days && (R.order_fi || R.order_en) ? h("span", { class: "badge" }, "📞 ", L.bi(R.order_fi, R.order_en, { inline: true }),
+        ` (${R.order_days} ${L.tt("days_before")})`) : null,
     ].filter(Boolean));
     const desc = $("desc");
     desc.hidden = !R.desc_fi && !R.desc_en;
@@ -227,6 +235,7 @@
   async function load() {
     try {
       [V, R] = await Promise.all([vocab(), api.get(`/api/recipe?id=${id}`)]);
+      if (Object.keys(R.holidays || {}).length) HOL = (await api.get("/api/holidays").catch(() => ({ holidays: [] }))).holidays;
     } catch (e) {
       $("main").replaceChildren(h("p", { class: "empty" }, L.t("not_found")), h("p", { class: "empty muted" }, e.message));
       return;

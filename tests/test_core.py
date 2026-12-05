@@ -383,8 +383,15 @@ class PlannerTest(unittest.TestCase):
         v = self.planner.save_session({"plan_id": pid, "recipe_id": grill,
                                        "slots": [{"date": "2027-01-20", "meal": "dinner"}, {"date": "2027-01-21", "meal": "lunch"}]})
         x = next(s for s in v["plan"]["sessions"] if s["recipe_id"] == grill)
-        self.assertEqual({w["code"] for w in x["warnings"]}, {"season", "perishable", "reheats"})
-        self.assertEqual(x["window"], "late")
+        # fresh food on Wednesday: the extra run moves from Thursday to Wednesday so it fits
+        self.assertEqual({w["code"] for w in x["warnings"]}, {"season", "reheats"})
+        self.assertEqual((x["window"], v["frame"]["extra_run"]["date"], v["frame"]["extra_run"].get("moved")), ("extra", "2027-01-20", True))
+        # with fresh fish on Saturday as well, no extra run day fits both: the usual day, and a warning
+        fish2 = self.recipe("Kala lauantaina", perishable=True)
+        v = self.planner.save_session({"plan_id": pid, "recipe_id": fish2, "slots": [{"date": "2027-01-23", "meal": "lunch"}]})
+        x = next(s for s in v["plan"]["sessions"] if s["recipe_id"] == grill)
+        self.assertEqual((x["window"], v["frame"]["extra_run"]["date"]), ("late", "2027-01-21"))
+        self.assertIn("perishable", {w["code"] for w in x["warnings"]})
         # the gaps are shown: e.g. Sunday dinner is covered, Saturday's isn't
         codes = [w["code"] for w in v["plan"]["warnings"]]
         self.assertIn("dinner_uncovered", codes)
@@ -428,6 +435,105 @@ class PlannerTest(unittest.TestCase):
         self.assertEqual(next(d for d in v["frame"]["days"] if d["date"] == "2027-01-20")["type"], "weekday")
         v = self.planner.set_status({"id": pid, "confirmed": True})
         self.assertEqual(v["plan"]["status"], "confirmed")
+
+
+class HolidayFoodTest(PlannerTest):
+    """Christmas 2026: 24.–26.12. is Thursday to Saturday, in the period that starts on Saturday 19.12."""
+    XMAS = date(2026, 12, 19)
+    test_frame = test_attendance_defaults = test_suggest_follows_the_rules = None
+    test_scale_kids_and_warnings = test_extra_run_and_swap_and_lock = test_people_and_day_type = None
+
+    def test_dates(self):
+        from app import holidays
+        self.assertEqual(holidays.food_holiday_dates("laskiainen", 2027), (date(2027, 2, 9), date(2027, 2, 9)))
+        self.assertEqual(holidays.food_holiday_dates("juhannus", 2027), (date(2027, 6, 25), date(2027, 6, 26)))
+        self.assertEqual(holidays.food_holiday_dates("paasiainen", 2027), (date(2027, 3, 26), date(2027, 3, 29)))
+        self.assertEqual(holidays.own_dates("12-30", "01-02", 2026), (date(2026, 12, 30), date(2027, 1, 2)))
+        self.assertIsNone(holidays.own_dates("02-29", "02-29", 2027))
+        self.assertIsNone(holidays.own_dates("2026-05-01", "2026-05-01", 2027))      # once, not every year
+
+    def test_christmas(self):
+        self.many()
+        ham = self.recipe("Kinkku", perishable=True, keeps_days=5, season="summer", day_type="weekday", cook_ahead=1,
+                          order_days=14, order_fi="Tilaa kinkku", order_en="Order the ham", holidays={"joulu": "always"})
+        rosolli = self.recipe("Rosolli", keeps_days=3, holidays={"joulu": "always"})
+        swede = self.recipe("Lanttulaatikko", keeps_days=4, holidays={"joulu": "sometimes"})
+        porridge = self.recipe("Riisipuuro", category="breakfast", holidays={"joulu": "always"})
+        tarts = self.recipe("Joulutortut", category="baked", holidays={"joulu": "sometimes"})
+        glogi = self.recipe("Glögi", category="drink", holidays={"joulu": "always"})
+        v = self.planner.create({"start": self.XMAS.isoformat()})
+        plan = v["plan"]
+        pid = plan["id"]
+        by = {x["recipe_id"]: x for x in plan["sessions"]}
+        slots = lambda x: [(s["date"], s["meal"]) for s in x["slots"]]  # noqa: E731
+        # the ham is made the day before and eaten until it runs out; the holiday skips its season and day type
+        self.assertEqual(by[ham]["cook_date"], "2026-12-23")
+        self.assertEqual(slots(by[ham]), [("2026-12-24", "dinner"), ("2026-12-25", "lunch"), ("2026-12-25", "dinner"),
+                                          ("2026-12-26", "lunch")])
+        self.assertEqual((by[ham]["holiday"], by[ham]["locked"]), ("joulu", True))
+        self.assertFalse({w["code"] for w in by[ham]["warnings"]} & {"season", "day_type", "perishable"})
+        # fresh food cooked on the 23rd: the extra run moves there from Thursday
+        self.assertEqual((by[ham]["window"], v["frame"]["extra_run"]["date"]), ("extra", "2026-12-23"))
+        self.assertEqual(slots(by[rosolli])[0], ("2026-12-24", "dinner"))
+        self.assertEqual(slots(by[porridge]), [("2026-12-24", "breakfast")])
+        # sometimes-dishes, baking and drinks are only offered
+        for r in (swede, tarts, glogi):
+            self.assertNotIn(r, by)
+        hol = plan["holidays"][0]
+        self.assertEqual((hol["key"], hol["first"], hol["last"]), ("joulu", "2026-12-24", "2026-12-26"))
+        self.assertEqual({d["recipe_id"] for d in hol["dishes"]}, {ham, rosolli, swede, porridge, tarts, glogi})
+        self.assertEqual({d["recipe_id"] for d in hol["dishes"] if d["sessions"]}, {ham, rosolli, porridge})
+        v = self.planner.holiday_dish({"plan_id": pid, "holiday": "joulu", "recipe_id": tarts, "on": True})
+        x = next(s for s in v["plan"]["sessions"] if s["recipe_id"] == tarts)
+        self.assertEqual((x["cook_date"], x["slots"]), ("2026-12-24", []))
+        v = self.planner.holiday_dish({"plan_id": pid, "holiday": "joulu", "recipe_id": swede, "on": True})
+        self.assertIn(("2026-12-24", "dinner"), slots(next(s for s in v["plan"]["sessions"] if s["recipe_id"] == swede)))
+        v = self.planner.holiday_dish({"plan_id": pid, "holiday": "joulu", "recipe_id": swede, "on": False})
+        self.assertFalse(any(s["recipe_id"] == swede for s in v["plan"]["sessions"]))
+        # suggesting again keeps the holiday food; the reminder to order the ham shows
+        v = self.planner.suggest(pid)
+        self.assertTrue({ham, rosolli, porridge, tarts} <= {s["recipe_id"] for s in v["plan"]["sessions"]})
+        self.assertEqual([(r["recipe_id"], r["by"]) for r in v["plan"]["reminders"]], [(ham, "2026-12-10")])
+        # two weeks before it shows too, three weeks before it doesn't
+        self.assertEqual(len(self.planner.create({"start": "2026-12-05", "suggest": False})["plan"]["reminders"]), 1)
+        self.assertEqual(len(self.planner.create({"start": "2026-11-28", "suggest": False})["plan"]["reminders"]), 0)
+
+    def test_only_on_its_holiday(self):
+        self.many()
+        xmas_stew = self.recipe("Joulupata", favourite=True, holidays={"joulu": "sometimes"})
+        for seed in range(5):
+            self.planner.rng.seed(seed)
+            v = self.planner.view_for(self.START)
+            if v["plan"]:
+                self.planner.delete(v["plan"]["id"])
+            v = self.planner.create({"start": self.START.isoformat()})
+            self.assertNotIn(xmas_stew, {s["recipe_id"] for s in v["plan"]["sessions"]})
+
+    def test_settings_and_own_holiday(self):
+        page = self.settings.page()
+        hols = page["food_holidays"]
+        self.assertEqual(hols[0]["key"], "joulu")
+        joulu = {**hols[0], "meals": [[0, "dinner"]]}                       # no Christmas breakfast
+        birthday = {"fi": "Synttärit", "en": "Birthday", "start": "2027-01-19", "end": "2027-01-19", "yearly": True,
+                    "meals": [[0, "dinner"]]}
+        page = self.settings.save({"settings": {}, "members": page["members"], "periods": [],
+                                   "food_holidays": [joulu, birthday]})
+        own = next(h for h in page["food_holidays"] if not h["builtin"])
+        self.assertEqual((own["key"], own["start"], own["yearly"]), ("own_1", "01-19", True))
+        cake = self.recipe("Kakkupata", holidays={"own_1": "always"})
+        v = self.planner.create({"start": self.START.isoformat(), "suggest": False})
+        x = next(s for s in v["plan"]["sessions"] if s["recipe_id"] == cake)
+        self.assertEqual(x["slots"][0], {"date": "2027-01-19", "meal": "dinner"})
+        porridge = self.recipe("Riisipuuro", category="breakfast", holidays={"joulu": "always"})
+        v = self.planner.create({"start": self.XMAS.isoformat(), "suggest": False})
+        self.assertNotIn(porridge, {s["recipe_id"] for s in v["plan"]["sessions"]})
+        with self.assertRaisesRegex(ValueError, "invalid meal"):
+            self.settings.save({"settings": {}, "members": [], "periods": [], "food_holidays": [{**joulu, "meals": [[5, "dinner"]]}]})
+        with self.assertRaisesRegex(ValueError, "Unknown holiday"):
+            self.store.save_recipe({"name_fi": "X", "portions": 1, "keeps_days": 1, "holidays": {"nope": "always"}})
+        # deleting the own holiday removes its labels
+        self.settings.save({"settings": {}, "members": [], "periods": [], "food_holidays": [joulu]})
+        self.assertEqual(self.store.recipe(cake)["holidays"], {})
 
 
 class AddUpTest(unittest.TestCase):

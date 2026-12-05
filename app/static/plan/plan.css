@@ -94,3 +94,12 @@ dialog.picker form { max-height: calc(90vh - 40px); grid-template-rows: auto aut
 .covers small { color: var(--muted); }
 .sbtns button[aria-pressed="false"] { opacity: .35; filter: grayscale(1); }
 .sbtns button[aria-pressed="false"]:hover { opacity: .8; }
+
+/* holiday food */
+.holiday { border-color: color-mix(in srgb, var(--fav) 50%, var(--border)); display: grid; gap: 8px; }
+.holiday h2 { font-size: 18px; }
+.holiday .hint { margin: 0; }
+.holiday details summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.check.muted { color: var(--muted); }
+.reminders li.due strong { color: var(--fresh); }
+.badge.hol { color: var(--fav); border-color: color-mix(in srgb, var(--fav) 45%, transparent); }

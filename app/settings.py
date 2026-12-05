@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 
 from . import holidays, vocab
 from .db import DB
+from .holiday_food import HolidayFood
 from .ical import CalendarSource
 from .store import _bool, _number, _text, fold
 
@@ -135,6 +136,7 @@ class Settings:
     def __init__(self, db: DB, tz, calendar: CalendarSource | None = None):
         self.db, self.tz = db, tz
         self.calendar = calendar or CalendarSource(tz)
+        self.food = HolidayFood(db)
 
     def today(self) -> date:
         return datetime.now(self.tz).date()
@@ -171,6 +173,7 @@ class Settings:
             "public_holidays": self.public_holidays(), "holiday_names": holidays.NAMES,
             "age_groups": [{"key": k, "from": a, "fi": fi, "en": en} for k, a, fi, en in AGE_GROUPS],
             "today": self.today().isoformat(),
+            "food_holidays": self.food.all(), "food_holiday_dates": self.food.next_dates(self.today()),
         }
 
     def prefs(self) -> dict:
@@ -192,7 +195,10 @@ class Settings:
             raise ValueError(f"Enintään {MAX_PERIODS} lomakautta / At most {MAX_PERIODS} holiday periods")
         members = [check_member(m, today) for m in members]
         periods = [check_period(p) for p in periods]
+        food = self.food.check(body["food_holidays"]) if "food_holidays" in body else None
         with self.db.tx() as c:
+            if food is not None:
+                self.food.save(c, food)
             c.execute("INSERT INTO meta(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                       (KEY, json.dumps(s, ensure_ascii=False)))
             # members and periods not sent any more were removed on the page

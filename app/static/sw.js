@@ -2,7 +2,7 @@
 // shop with a weak signal. Everything is network first; the cached copy is used only when the Pi
 // can't be reached. Recipe data is cached too, so recipes opened before can be read offline
 // (pages then show "App not reachable"). Changes are never cached: they need the Pi.
-const CACHE = "ruokalista-v4";
+const CACHE = "ruokalista-v5";
 const SHELL = [
   "/", "/recipes", "/recipes/new", "/ingredients", "/settings", "/plan", "/groceries",
   "/static/recipe/index.html", "/static/edit/index.html",
@@ -18,7 +18,7 @@ const SHELL = [
 ];
 // pages with an id in the address are the same file for every id
 const TEMPLATES = [[/^\/recipes\/\d+$/, "/static/recipe/index.html"], [/^\/recipes\/\d+\/edit$/, "/static/edit/index.html"]];
-const CACHED_API = ["/api/vocab", "/api/recipes", "/api/recipe", "/api/ingredients", "/api/plan", "/api/groceries"];
+const CACHED_API = ["/api/vocab", "/api/recipes", "/api/recipe", "/api/ingredients", "/api/plan", "/api/groceries", "/api/holidays"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

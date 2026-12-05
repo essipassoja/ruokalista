@@ -78,6 +78,9 @@ class App:
     def favourite(self, _q, body):
         return self.store.set_favourite(body.get("id"), body.get("favourite"))
 
+    def food_holidays(self, _q):
+        return {"holidays": self.settings.food.all(), "dates": self.settings.food.next_dates(self.settings.today())}
+
     def settings_page(self, _q):
         return self.settings.page()
 
@@ -131,6 +134,9 @@ class App:
     def plan_day(self, _q, body):
         return self.planner.set_day(body)
 
+    def plan_holiday(self, _q, body):
+        return self.planner.holiday_dish(body)
+
     def session_save(self, _q, body):
         return self.planner.save_session(body)
 
@@ -182,7 +188,7 @@ class App:
 
     ROUTES = {
         "/api/vocab": "vocab", "/api/ingredients": "ingredients", "/api/recipes": "recipes",
-        "/api/recipe": "recipe", "/api/settings": "settings_page", "/api/prefs": "prefs", "/api/days": "days",
+        "/api/recipe": "recipe", "/api/settings": "settings_page", "/api/prefs": "prefs", "/api/days": "days", "/api/holidays": "food_holidays",
         "/api/plan": "plan", "/api/plan/candidates": "plan_candidates",
         "/api/groceries": "grocery_list", "/api/groceries/regulars": "plan_regulars", "/api/regulars": "regulars",
     }
@@ -194,6 +200,7 @@ class App:
         "/api/plan/people": "plan_people", "/api/plan/status": "plan_status", "/api/plan/day": "plan_day",
         "/api/plan/session/save": "session_save", "/api/plan/session/delete": "session_delete",
         "/api/plan/session/lock": "session_lock", "/api/plan/session/swap": "session_swap",
+        "/api/plan/holiday": "plan_holiday",
         "/api/groceries/add": "grocery_add", "/api/groceries/remove": "grocery_remove", "/api/groceries/link": "grocery_link",
         "/api/groceries/tick": "grocery_tick", "/api/groceries/untick": "grocery_untick",
         "/api/groceries/order": "grocery_order", "/api/groceries/regulars/set": "plan_set_regulars",

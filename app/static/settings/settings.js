@@ -3,7 +3,8 @@
 (function () {
   const WD = { fi: ["ma", "ti", "ke", "to", "pe", "la", "su"], en: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] };
   const WD_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
-  let D, V, S, members, periods;
+  let D, V, S, members, periods, foods;
+  const MEALS = ["breakfast", "lunch", "dinner"];
   let dirty = false;
 
   function touch() { dirty = true; $("unsaved").hidden = false; }
@@ -96,6 +97,68 @@
     }));
   }
 
+  // ---------------- holiday food ----------------
+  // a holiday's days this or next year: built-in ones from the server, our own from what's typed
+  function holDays(x) {
+    let first, last;
+    if (x.builtin) [first, last] = (D.food_holiday_dates[x.key] || "/").split("/");
+    else [first, last] = [x.start, x.end];
+    if (!first || !last || last < first) return [];
+    const out = [];
+    for (let d = new Date(first + "T12:00:00"); d <= new Date(last + "T12:00:00") && out.length < 31; d.setDate(d.getDate() + 1)) {
+      out.push(d.toISOString().slice(0, 10));
+    }
+    return out;
+  }
+
+  function drawFoodHolidays() {
+    $("foodHolidays").replaceChildren(...foods.map((x, i) => {
+      const days = holDays(x);
+      if (days.length) x.meals = x.meals.filter(([d]) => d < days.length);   // the holiday got shorter
+      const meals = h("div", { class: "hol-meals" }, days.map((day, di) => h("div", { class: "hol-day" },
+        h("span", { class: "dd" }, L.text(`${WD.fi[(new Date(day + "T12:00:00").getDay() + 6) % 7]} ${fmtDate(day)}`,
+          `${WD.en[(new Date(day + "T12:00:00").getDay() + 6) % 7]} ${fmtDate(day)}`)),
+        MEALS.map((m) => {
+          const on = x.meals.some(([d, mm]) => d === di && mm === m);
+          return h("button", { type: "button", class: "small" + (on ? " on" : ""), "aria-pressed": String(on), onclick: () => {
+            x.meals = on ? x.meals.filter(([d, mm]) => !(d === di && mm === m)) : [...x.meals, [di, m]];
+            touch(); drawFoodHolidays();
+          } }, L.t("meal_" + m, { inline: true }));
+        }))));
+      const active = h("input", { type: "checkbox", checked: x.active, onchange: (e) => { x.active = e.target.checked; touch(); drawFoodHolidays(); } });
+      let head;
+      if (x.builtin) {
+        head = h("label", { class: "check" }, active, h("span", {}, L.bi(x.fi, x.en, { inline: true })));
+      } else {
+        const inp = (key, attrs) => h("input", { ...attrs, value: x[key] || "", oninput: (e) => { x[key] = e.target.value; touch(); },
+          onchange: () => drawFoodHolidays() });
+        head = h("div", { class: "own-hol" },
+          h("div", { class: "row" }, active,
+            inp("fi", { type: "text", maxlength: 80, lang: "fi", placeholder: L.both("holiday_name_fi"), "aria-label": L.both("holiday_name_fi") }),
+            inp("en", { type: "text", maxlength: 80, lang: "en", placeholder: L.both("holiday_name_en"), "aria-label": L.both("holiday_name_en") }),
+            h("button", { type: "button", class: "icon ghost danger", "aria-label": L.both("remove"), title: L.both("remove"),
+              onclick: () => { foods.splice(i, 1); touch(); drawFoodHolidays(); } }, "✕")),
+          h("div", { class: "row" },
+            h("label", { class: "field" }, L.t("start"), inp("start", { type: "date" })),
+            h("label", { class: "field" }, L.t("end"), inp("end", { type: "date" })),
+            h("label", { class: "check" }, h("input", { type: "checkbox", checked: x.yearly, onchange: (e) => { x.yearly = e.target.checked; touch(); } }),
+              L.t("every_year", { inline: true }))));
+      }
+      return h("div", { class: "food-hol" + (x.active ? "" : " off") }, head, x.active ? meals : null);
+    }));
+  }
+
+  // own holidays are stored as MM-DD when they repeat: shown with this or next year's date
+  function ownForEditing(x) {
+    if (x.builtin) return { ...x, meals: x.meals.map((m) => [...m]) };
+    let start = x.start, end = x.end;
+    if (x.yearly) {
+      const span = D.food_holiday_dates[x.key];
+      [start, end] = span ? span.split("/") : [`${D.today.slice(0, 4)}-${x.start}`, `${D.today.slice(0, 4)}-${x.end}`];
+    }
+    return { ...x, start, end, meals: x.meals.map((m) => [...m]) };
+  }
+
   // ---------------- store order ----------------
   function drawSections() {
     const order = S.section_order;
@@ -143,6 +206,7 @@
     $("calendar_words").value = S.calendar_words;
     drawPublics();
     drawPeriods();
+    drawFoodHolidays();
     drawSections();
   }
 
@@ -151,6 +215,7 @@
     S = structuredClone(D.settings);
     members = D.members.map((m) => ({ id: m.id, name: m.name, birth_year: m.birth_year, weight: m.weight, lunch_days: m.lunch_days }));
     periods = D.periods.map((p) => ({ ...p }));
+    foods = D.food_holidays.map(ownForEditing);
   }
 
   function showError(msg) {
@@ -169,7 +234,7 @@
     S.calendar_words = $("calendar_words").value;
     $("save").disabled = true;
     try {
-      take(await api.post("/api/settings/save", { settings: S, members, periods }));
+      take(await api.post("/api/settings/save", { settings: S, members, periods, food_holidays: foods }));
       dirty = false;
       $("unsaved").hidden = true;
       render();
@@ -195,6 +260,11 @@
       members.push({ id: null, name: "", birth_year: null, weight: null, lunch_days: "1111111" });
       touch(); drawMembers();
       $("members").lastChild?.querySelector("input")?.focus();
+    };
+    $("addHoliday").onclick = () => {
+      foods.push({ key: null, builtin: false, fi: "", en: "", start: D.today, end: D.today, yearly: true, active: true, meals: [[0, "dinner"]] });
+      touch(); drawFoodHolidays();
+      $("foodHolidays").lastChild?.querySelector("input[type=text]")?.focus();
     };
     $("addPeriod").onclick = () => {
       periods.push({ id: null, name_fi: "", name_en: "", start: D.today, end: D.today });

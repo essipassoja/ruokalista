@@ -52,7 +52,8 @@
     const season = V.by.seasons[D.season_mode];
     $("periodInfo").replaceChildren(...[
       h("span", { class: "badge" }, L.t("shopping_on", { inline: true }), " ", dayLabel(fr.shop_date)),
-      fr.extra_run ? h("span", { class: "badge" }, L.t("extra_run", { inline: true }), " ", dayLabel(fr.extra_run.date)) : null,
+      fr.extra_run ? h("span", { class: "badge" + (fr.extra_run.moved ? " fresh" : ""), title: fr.extra_run.moved ? L.both("extra_run_moved") : null },
+        L.t("extra_run", { inline: true }), " ", dayLabel(fr.extra_run.date), fr.extra_run.moved ? " ⇠" : "") : null,
       season ? h("span", { class: "badge" }, D.season_mode === "summer" ? "☀ " : "❄ ", L.bi(season.fi, season.en, { inline: true })) : null,
       D.plan ? h("span", { class: "badge status " + D.plan.status }, L.t("status_" + D.plan.status, { inline: true })) : null,
     ].filter(Boolean));
@@ -169,6 +170,16 @@
         h("ul", { class: "extra-items" }, p.extra_run.items.map((i) =>
           h("li", {}, L.bi(i.fi, i.en, { inline: true }), h("small", {}, " – ", i.recipes.map((r) => L.text(r.fi, r.en)).join(", ")))))));
     }
+    if (p.reminders?.length) {
+      parts.push(h("section", { class: "panel reminders" },
+        h("h2", {}, "📞 ", L.t("remember", { inline: true })),
+        h("ul", { class: "extra-items" }, p.reminders.map((r) => h("li", { class: r.by <= D.today ? "due" : "" },
+          h("strong", {}, L.bi(r.note_fi, r.note_en, { inline: true })),
+          h("small", {}, " – ", h("a", { href: `/recipes/${r.recipe_id}` }, L.text(r.fi, r.en)), " · ",
+            L.tt("by"), " ", dayLabel(r.by), " · ", L.text(r.holiday_fi, r.holiday_en), " ", dayLabel(r.date),
+            r.mode === "sometimes" ? ` (${L.tt("if_making")})` : ""))))));
+    }
+    for (const hol of p.holidays || []) parts.push(holidayPanel(hol));
     const ws = p.warnings;
     parts.push(h("section", { class: "panel checks" + (ws.length ? " has" : "") },
       ws.length ? [h("h2", {}, L.t("things_to_check")), warnList(ws)] : h("p", { class: "ok" }, "✓ ", L.t("all_planned", { inline: true })),
@@ -176,6 +187,29 @@
         p.kids_count ? h("span", { class: "badge kids" }, `${p.kids_count}/${D.kids_limit} `, L.t("not_for_kids_n", { inline: true })) : null,
         p.piltti ? h("span", { class: "badge" }, "🍼 ", L.t("piltti_jars", { inline: true }), ` × ${p.piltti}`) : null)));
     return parts;
+  }
+
+  /** A holiday in this period: its dishes as tick boxes; baking and drinks are only offered. */
+  function holidayPanel(hol) {
+    const meals = hol.dishes.filter((d) => ["food", "breakfast"].includes(d.category));
+    const extras = hol.dishes.filter((d) => !["food", "breakfast"].includes(d.category));
+    const box = (d) => h("label", { class: "check" + (d.fits ? "" : " muted") },
+      h("input", { type: "checkbox", checked: d.sessions.length > 0, disabled: !d.fits && !d.sessions.length,
+        onchange: (e) => call("/api/plan/holiday", { plan_id: D.plan.id, holiday: hol.key, recipe_id: d.recipe_id, on: e.target.checked }) }),
+      h("span", {}, L.bi(d.fi, d.en, { inline: true }),
+        h("small", {}, [L.tt(d.mode === "always" ? "hol_always" : "hol_sometimes"),
+          d.category !== "food" ? L.text(V.by.categories[d.category]?.fi, V.by.categories[d.category]?.en) : null,
+          d.fits ? null : L.tt("hol_not_here")].filter(Boolean).join(" · "))));
+    const days = hol.first === hol.last ? dayLabel(hol.first) : `${dayLabel(hol.first)} – ${dayLabel(hol.last)}`;
+    return h("section", { class: "panel holiday" },
+      h("h2", {}, "✶ ", L.bi(hol.fi, hol.en, { inline: true }), h("span", { class: "muted" }, " · ", days)),
+      hol.meals.length ? h("p", { class: "hint" }, L.t("hol_meals", { inline: true }), ": ",
+        hol.meals.map((m) => `${dayLabel(m.date)} ${L.tt("meal_" + m.meal).toLowerCase()}`).join(", ")) : null,
+      hol.dishes.length ? null : h("p", { class: "hint" }, L.t("hol_no_recipes")),
+      meals.length ? h("div", { class: "covers" }, meals.map(box)) : null,
+      extras.length ? h("details", { open: extras.some((d) => d.sessions.length) },
+        h("summary", {}, L.t("hol_extras_q", { inline: true })),
+        h("div", { class: "covers" }, extras.map(box))) : null);
   }
 
   function sessionView(s, slot) {
@@ -199,7 +233,9 @@
           h("span", { class: "badge scale", title: `${L.num(s.portions_needed)} ${L.tt("portions_short")}` }, `${L.tt("cook")} ×${L.num(s.scale)}`),
           r.perishable ? h("span", { class: "badge fresh" }, "⏳ ", s.window === "extra" ? L.t("from_extra_run", { inline: true }) : L.t("perishable", { inline: true })) : null,
           r.not_for_kids ? h("span", { class: "badge kids" }, L.t("not_for_kids", { inline: true }), s.piltti ? ` · 🍼×${s.piltti}` : "") : null,
-          r.favourite ? h("span", { class: "badge fav" }, "★") : null),
+          r.favourite ? h("span", { class: "badge fav" }, "★") : null,
+          s.holiday ? h("span", { class: "badge hol" }, "✶") : null,
+          s.cook_date && s.cook_date < first.date ? h("span", { class: "badge" }, L.t("made_on", { inline: true }), " ", dayLabel(s.cook_date)) : null),
         warnList(s.warnings)),
       h("div", { class: "sbtns" },
         h("button", { type: "button", class: "icon ghost small" + (s.locked ? " on" : ""), title: L.both(s.locked ? "unlock" : "lock"),

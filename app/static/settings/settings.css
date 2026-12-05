@@ -74,3 +74,16 @@
 .savebar .spacer { flex: 1; }
 .unsaved { color: var(--fresh); font-size: 14px; }
 .unsaved::before { content: "● "; }
+
+/* holiday food */
+.food-hols { display: grid; gap: 10px; }
+.food-hol { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; display: grid; gap: 8px; background: var(--bg); }
+.food-hol.off { opacity: .7; }
+.own-hol { display: grid; gap: 8px; }
+.own-hol .row { align-items: end; }
+.own-hol input[type=text] { flex: 1; min-width: 120px; }
+.hol-meals { display: grid; gap: 4px; }
+.hol-day { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.hol-day .dd { width: 90px; font-size: 14px; color: var(--text-2); }
+.hol-day button.small { min-height: 32px; font-size: 13px; color: var(--text-2); }
+.hol-day button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); font-weight: 600; }
