@@ -37,7 +37,7 @@ Same as [sahkovahti](https://github.com/essipassoja/sahkovahti):
 | Field | Notes |
 |---|---|
 | Name, description (FI + EN) | |
-| Category | **Food**, **Breakfast** or **Baked goods** |
+| Category | **Food**, **Breakfast**, **Baked goods** or **Drink** |
 | Day type (food only) | **Weekday**, **Weekend** or **Either** |
 | Season (food only) | **Summer**, **Winter** or **Any** |
 | Portions | how many adult portions the recipe as written makes |
@@ -173,8 +173,8 @@ Planning starts with one short question before any suggestion:
 2. Weekday-type recipes on weekday days, weekend-type recipes on weekend days, *Either* anywhere.
 3. A perishable session is cooked **at most N days after the shopping trip** its ingredients come from
    (setting, default 2: with a Saturday shop that is Sat, Sun, Mon).
-4. Baked goods and breakfasts are never picked automatically (holiday baking and holiday breakfasts are the
-   exceptions, see below).
+4. Baked goods, drinks and breakfasts are never picked automatically (holiday baking, drinks and breakfasts are
+   the exceptions, see below).
 5. A recipe with a holiday label is only suggested during that holiday (it can still be added by hand at any time).
 
 ### Preferences it weighs
@@ -214,8 +214,8 @@ When a planning period contains a holiday:
 - Leftovers work as usual: the casseroles cover the next days' lunches and dinners.
 - A dish can be **cooked before** the day it is eaten (casseroles two days early, ham overnight). The cooking day and the
   shopping window follow the cooking day.
-- Holiday **baking** (joulutortut, munkit, mämmi…) is offered as "Add holiday baking?" with tick boxes, never added on
-  its own.
+- Holiday **baking and drinks** (joulutortut, munkit, mämmi, glögi, sima…) are offered as "Add holiday baking and
+  drinks?" with tick boxes, never added on their own.
 - Recipes can have an **order or buy ahead** note (e.g. "order the ham 2 weeks before"). The app shows it in the planner
   that many days before the holiday.
 
@@ -238,6 +238,7 @@ on a Sunday.
 - Move a session to another day; change which slots it covers (one or more days of leftovers)
 - Change a day's type
 - **+ Add baking**: on a chosen day or "sometime this week"
+- **+ Add drink**: e.g. smoothies or glögi, on a chosen day or "sometime this week"
 - **+ Add breakfast**: on a chosen day
 - Breaking a rule shows a warning but is allowed
 - **Confirm week**, which creates the grocery list

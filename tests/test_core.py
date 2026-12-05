@@ -158,6 +158,11 @@ class RecipeTest(unittest.TestCase):
                 self.s.save_recipe(self.porridge(**change))
         self.assertEqual(self.s.recipes(), [])   # nothing half-saved
 
+    def test_drink(self):
+        r = self.s.save_recipe({"name_fi": "Glögi", "name_en": "Mulled wine", "category": "drink", "portions": 6,
+                                "keeps_days": 3, "items": [{"ingredient_id": self.milk, "amount": 1, "unit": "l"}]})
+        self.assertEqual(r["category"], "drink")
+
     def test_favourite_and_delete(self):
         r = self.s.save_recipe(self.porridge())
         self.s.set_favourite(r["id"], True)

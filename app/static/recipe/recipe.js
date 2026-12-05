@@ -147,6 +147,7 @@
     star.setAttribute("aria-pressed", String(R.favourite));
     star.setAttribute("aria-label", L.both("favourite"));
     star.title = L.both("favourite");
+    const meal = ["food", "breakfast"].includes(R.category);   // leftovers matter only for meals
     const time = (key, min) => (min ? h("span", { class: "badge" }, L.t(key, { inline: true }), ` ${min} min`) : null);
     $("badges").replaceChildren(...[
       h("span", { class: "badge" }, label(V, "categories", R.category, { inline: true })),
@@ -156,8 +157,8 @@
       R.perishable ? h("span", { class: "badge fresh" }, "⏳ ", L.t("perishable", { inline: true })) : null,
       R.not_for_kids ? h("span", { class: "badge kids" }, L.t("not_for_kids", { inline: true })) : null,
       time("prep", R.prep_min), time("cooking_time", R.cook_min),
-      R.category !== "baked" ? h("span", { class: "badge" }, L.bi(`Säilyy ${R.keeps_days} pv`, `Keeps ${R.keeps_days} days`, { inline: true })) : null,
-      R.category !== "baked" && R.reheats ? h("span", { class: "badge" }, "↻ ", L.t("reheats", { inline: true })) : null,
+      meal ? h("span", { class: "badge" }, L.bi(`Säilyy ${R.keeps_days} pv`, `Keeps ${R.keeps_days} days`, { inline: true })) : null,
+      meal && R.reheats ? h("span", { class: "badge" }, "↻ ", L.t("reheats", { inline: true })) : null,
     ].filter(Boolean));
     const desc = $("desc");
     desc.hidden = !R.desc_fi && !R.desc_en;

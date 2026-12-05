@@ -23,7 +23,7 @@
     seg("season", V.seasons, "season");
     // planning details only for the categories they apply to
     document.querySelectorAll("[data-for]").forEach((el) => { el.hidden = !el.dataset.for.split(" ").includes(rec.category); });
-    $("planPanel").hidden = rec.category === "baked";
+    $("planPanel").hidden = !["food", "breakfast"].includes(rec.category);
   }
 
   const both = (x) => (L.main === "fi" ? `${x.fi} / ${x.en}` : `${x.en} / ${x.fi}`);
