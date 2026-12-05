@@ -128,15 +128,16 @@ class Store:
         fi, en = _text(d, "name_fi"), _text(d, "name_en")
         _names(fi, en, "nimi", "name")
         values = (fi, en, _choice(d, "section", vocab.SECTIONS, "other"),
-                  _choice(d, "buy_unit", vocab.UNITS, ""), _bool(d, "perishable"), _bool(d, "pantry"))
+                  _choice(d, "buy_unit", vocab.UNITS, ""), _bool(d, "perishable"), _bool(d, "pantry"),
+                  _number(d, "pack_size", 0.01, 100000, optional=True))
         ing_id = _id(d["id"], "id") if d.get("id") else None
         with self.db.tx() as c:
             self._same_name(c, ing_id, fi, en)
             if ing_id is None:
-                ing_id = c.execute("INSERT INTO ingredients(name_fi, name_en, section, buy_unit, perishable, pantry) "
-                                   "VALUES(?,?,?,?,?,?)", values).lastrowid
+                ing_id = c.execute("INSERT INTO ingredients(name_fi, name_en, section, buy_unit, perishable, pantry, pack_size) "
+                                   "VALUES(?,?,?,?,?,?,?)", values).lastrowid
             elif not c.execute("UPDATE ingredients SET name_fi=?, name_en=?, section=?, buy_unit=?, perishable=?, "
-                               "pantry=? WHERE id=?", (*values, ing_id)).rowcount:
+                               "pantry=?, pack_size=? WHERE id=?", (*values, ing_id)).rowcount:
                 raise ValueError("Ainesosaa ei löydy / Ingredient not found")
         return self.ingredient(ing_id)
 

@@ -58,3 +58,4 @@ dialog.wide { width: min(680px, 96vw); }
   .reg-row .rname { grid-column: 1 / -1; }
   .reg-row .amount { width: 100%; }
 }
+.tickbox .need { font-weight: 400; color: var(--muted); }

@@ -19,7 +19,7 @@
         h("span", { class: "badges" },
           g.perishable ? h("span", { class: "badge fresh" }, "⏳ ", L.t("perishable", { inline: true })) : null,
           g.pantry ? h("span", { class: "badge pantry" }, L.t("pantry", { inline: true })) : null,
-          unit && unit.key ? h("span", { class: "badge" }, unit.fi === unit.en ? unit.fi : `${L.text(unit.fi, unit.en)}`) : null,
+          unit && unit.key ? h("span", { class: "badge" }, (g.pack_size ? `📦 ${L.num(g.pack_size)} ` : "") + (unit.fi === unit.en ? unit.fi : `${L.text(unit.fi, unit.en)}`)) : null,
           h("span", { class: "badge used" }, g.used ? `${L.tt("used_in")}: ${g.used}` : L.tt("unused")))));
   }
 

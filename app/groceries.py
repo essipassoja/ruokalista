@@ -34,13 +34,15 @@ def nice(x: float) -> float:
     return float(round(x))
 
 
-def add_up(parts: list[tuple[float | None, str]], buy_unit: str = "") -> list[dict]:
+def add_up(parts: list[tuple[float | None, str]], buy_unit: str = "", pack: float | None = None) -> list[dict]:
     """[(amount, unit)] → [{"amount", "unit"}]. Mass units are added together (g, kg), and so are
     volume units (tl, rkl, dl, l…); each count unit (kpl, pkt…) is added up on its own and rounded
     up to whole pieces. A total
     is shown in the unit we buy it in when that is of the same kind, else in the unit the recipes
     used, or a sensible one (g/kg, ml/dl/l). Lines without an amount ("salt") count only when no
-    line has one. The unit we buy it in comes first."""
+    line has one. The unit we buy it in comes first. With a package size (in the unit we buy it
+    in), that amount also says how many packages: 438 g of chicken in 400 g packs is 2 packs; just
+    over a package (by less than 5 %) is still one."""
     sums: dict[str, float] = {}           # mass | volume | a count unit → total (g, ml, or pieces)
     seen: dict[str, set] = {}
     for amount, unit in parts:
@@ -67,6 +69,10 @@ def add_up(parts: list[tuple[float | None, str]], buy_unit: str = "") -> list[di
             out.append({"amount": nice(total / vocab.UNIT[unit][4]), "unit": unit})
         else:
             out.append({"amount": float(math.ceil(total - 1e-9)) or 1.0, "unit": kind})   # 5.25 onions: buy 6
+    if pack:
+        for a in out:
+            if a["unit"] == buy_unit:
+                a["packs"], a["pack"] = max(1, math.ceil(a["amount"] / pack - 0.05)), pack
     first = lambda a: 0 if a["unit"] == buy_unit else 1   # noqa: E731
     return sorted(out, key=first)
 
@@ -108,7 +114,7 @@ class Groceries:
 
     # ================================================================ the lines
     def _ingredients(self) -> dict[int, dict]:
-        rows = self.db.query("SELECT id, name_fi, name_en, section, buy_unit, perishable, pantry FROM ingredients")
+        rows = self.db.query("SELECT id, name_fi, name_en, section, buy_unit, perishable, pantry, pack_size FROM ingredients")
         return {r["id"]: r for r in rows}
 
     def _piltti(self, ings: dict[int, dict]) -> dict:
@@ -137,6 +143,7 @@ class Groceries:
                 acc[key] = {"key": key, "list": lst, "ingredient_id": g["id"] if g else None,
                             "fi": g["name_fi"] if g else fi, "en": g["name_en"] if g else en,
                             "section": g["section"] if g else "other", "buy_unit": g["buy_unit"] if g else "",
+                            "pack": g["pack_size"] if g else None,
                             "perishable": bool(g and g["perishable"]), "pantry": bool(g and g["pantry"]),
                             "parts": [], "recipes": [], "items": [], "regular": False}
             return acc[key]
@@ -172,7 +179,7 @@ class Groceries:
         ticks = {r["key"]: r["amounts"] for r in self.db.query("SELECT key, amounts FROM grocery_ticks WHERE plan_id=?", (p["id"],))}
         out = []
         for ln in acc.values():
-            ln["amounts"] = add_up(ln.pop("parts"), ln["buy_unit"])
+            ln["amounts"] = add_up(ln.pop("parts"), ln["buy_unit"], ln.pop("pack"))
             snap = json.dumps(ln["amounts"])
             tick = ticks.get(ln["key"])
             ln["ticked"] = tick == snap

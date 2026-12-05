@@ -576,6 +576,10 @@ class AddUpTest(unittest.TestCase):
         self.assertEqual(add_up([(None, ""), (1, "tl")], ""), [a(1, "tl")])
         self.assertEqual(add_up([(466.666, "g")], "g"), [a(467, "g")])
         self.assertEqual(add_up([(5.25, "kpl"), (0.5, "tlk")], "kpl"), [a(6, "kpl"), a(1, "tlk")])   # whole pieces
+        # package sizes, in the unit we buy it in: 438 g in 400 g packs is 2; 410 g is still 1 (within 5 %)
+        self.assertEqual(add_up([(438, "g")], "g", 400), [{"amount": 438, "unit": "g", "packs": 2, "pack": 400}])
+        self.assertEqual(add_up([(410, "g")], "g", 400)[0]["packs"], 1)
+        self.assertEqual(add_up([(8, "kpl"), (2, "dl")], "kpl", 6), [{"amount": 8, "unit": "kpl", "packs": 2, "pack": 6}, a(2, "dl")])
 
     def test_due(self):
         from app.groceries import is_due
@@ -657,6 +661,10 @@ class GroceryTest(PlannerTest):
         self.assertFalse(any(x["fi"] == "Vessapaperi" for x in v["lines"]))
         with self.assertRaisesRegex(ValueError, "name"):
             self.g.add({"plan": pid, "text_fi": " "})
+        # a package size from the dictionary
+        self.store.save_ingredient({**self.store.ingredient(self.fish), "buy_unit": "g", "pack_size": 400})
+        ln = self.line(self.g.view(pid), "Test fish", "extra")
+        self.assertEqual((ln["amounts"][0]["packs"], ln["amounts"][0]["pack"]), (2, 400))
 
     def test_regular_items(self):
         reg = self.g.save_regular({"ingredient_id": self.milk, "amount": 2, "unit": "l", "every": "week"})["regulars"]

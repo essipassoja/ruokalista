@@ -167,6 +167,7 @@ async function ingredientDialog(start = {}) {
       en: h("input", { type: "text", maxlength: 120, value: start.name_en || "", lang: "en", autocomplete: "off" }),
       section: h("select", {}, opt(V.sections, start.section || "other")),
       unit: h("select", {}, opt(V.units, start.buy_unit ?? "kpl")),
+      pack: h("input", { type: "text", inputmode: "decimal", value: start.pack_size != null ? L.num(start.pack_size) : "", placeholder: "–" }),
       perishable: h("input", { type: "checkbox", checked: !!start.perishable }),
       pantry: h("input", { type: "checkbox", checked: !!start.pantry }),
     };
@@ -181,6 +182,7 @@ async function ingredientDialog(start = {}) {
         h("div", { class: "two" },
           h("label", { class: "field" }, L.t("section"), f.section),
           h("label", { class: "field" }, L.t("buy_unit"), f.unit)),
+        h("label", { class: "field" }, L.t("pack_size"), f.pack, h("small", {}, L.t("pack_size_hint"))),
         h("label", { class: "check" }, f.perishable, h("span", {}, L.t("perishable"), h("small", {}, L.t("perishable_hint")))),
         h("label", { class: "check" }, f.pantry, h("span", {}, L.t("pantry"), h("small", {}, L.t("pantry_hint")))),
         err,
@@ -194,6 +196,7 @@ async function ingredientDialog(start = {}) {
         result = await api.post("/api/ingredients/save", {
           id: start.id || null, name_fi: f.fi.value, name_en: f.en.value, section: f.section.value,
           buy_unit: f.unit.value, perishable: f.perishable.checked, pantry: f.pantry.checked,
+          pack_size: f.pack.value.trim().replace(",", ".") || null,
         });
         dlg.close();
       } catch (ex) { err.textContent = ex.message; err.hidden = false; }

@@ -17,6 +17,10 @@
       : `${WD.en[d.getDay()]} ${d.getDate()} ${d.toLocaleString("en-GB", { month: "short" })}`;
   }
   const amountsText = (as) => as.map((a) => `${L.num(a.amount)} ${unitText(V, a.unit)}`.trim()).join(" + ");
+  // in packages when the dictionary knows the size: "2 × 400 g", with what the recipes need beside it
+  const amountsView = (as) => as.map((a, i) => h("span", { class: "a" }, i ? " + " : "",
+    a.packs ? [`${a.packs} × ${L.num(a.pack)} ${unitText(V, a.unit)}`, h("small", { class: "need" }, ` (${L.num(a.amount)})`)]
+      : `${L.num(a.amount)} ${unitText(V, a.unit)}`.trim()));
   const nameOf = (x) => L.text(x.fi, x.en);
 
   function take(v) {
@@ -76,7 +80,7 @@
         h("span", { class: "lname" }, L.bi(ln.fi, ln.en),
           ln.recipes.length ? h("small", { class: "from" }, ln.recipes.map(nameOf).join(", ")) : null,
           ln.was ? h("small", { class: "was" }, L.tt("more_needed"), ": ", amountsText(ln.was), " → ", amountsText(ln.amounts)) : null),
-        h("span", { class: "amt" }, amountsText(ln.amounts),
+        h("span", { class: "amt" }, amountsView(ln.amounts),
           ln.regular ? h("span", { class: "reg", title: L.both("regular_item") }, " ↻") : null)),
       own.length ? h("button", { type: "button", class: "icon ghost small danger", title: L.both("remove"),
         "aria-label": L.both("remove"), onclick: () => call("/api/groceries/remove", { id: own[own.length - 1].id }) }, "✕") : null);

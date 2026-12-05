@@ -63,7 +63,10 @@ gets learned along the way. The full plan is in [PLAN.md](PLAN.md).
   the cover, shown in the recipe list and the planner. Photos are files in `data/photos/`; deleting one deletes the
   file. The app never fetches pictures from anywhere else.
 
-Coming next: the rest of the extras (package sizes, import from a web address). See [PLAN.md](PLAN.md) § 12.
+- **Package sizes**: an ingredient can have a package size in the unit it's bought in (chicken 400 g, eggs 6 kpl);
+  the grocery list then says "2 × 400 g" with what the recipes need beside it.
+
+Coming next: import from a web address. See [PLAN.md](PLAN.md) § 12.
 
 It runs with **only Python 3.11+, no packages to install** (on **Windows** also run `pip install tzdata`).
 

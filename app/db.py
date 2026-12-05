@@ -188,6 +188,10 @@ MIGRATIONS = [
     );
     CREATE INDEX photos_recipe ON photos(recipe_id);
     """,
+    # 7: package sizes, in the unit we buy it in (chicken 400 g, eggs 6 kpl): the grocery list rounds up to them
+    """
+    ALTER TABLE ingredients ADD COLUMN pack_size REAL;
+    """,
 ]
 
 

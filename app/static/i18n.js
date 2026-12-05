@@ -343,6 +343,9 @@ const T = {
   make_cover: ["Kansikuvaksi", "Make cover"],
   delete_photo_q: ["Poistetaanko kuva?", "Delete this photo?"],
   no_photos: ["Ei vielä kuvia. Ota kuva, kun ruoka on valmis!", "No photos yet. Take one when the food is ready!"],
+  pack_size: ["Pakkauskoko", "Package size"],
+  pack_size_hint: ["Ostoyksikössä, esim. 400 (g) tai 6 (kpl). Ostoslista pyöristää ylös kokonaisiin pakkauksiin.",
+    "In the unit it's bought in, e.g. 400 (g) or 6 (pcs). The grocery list rounds up to whole packages."],
   open_list: ["Avaa ostoslista", "Open the grocery list"],
 };
 
