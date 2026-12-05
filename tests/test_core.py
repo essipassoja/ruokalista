@@ -430,6 +430,156 @@ class PlannerTest(unittest.TestCase):
         self.assertEqual(v["plan"]["status"], "confirmed")
 
 
+class AddUpTest(unittest.TestCase):
+    def test_units(self):
+        from app.groceries import add_up
+        a = lambda amt, u: {"amount": amt, "unit": u}  # noqa: E731
+        self.assertEqual(add_up([(200, "g"), (0.5, "kg")], "kg"), [a(0.7, "kg")])
+        self.assertEqual(add_up([(200, "g"), (300, "g")], ""), [a(500, "g")])          # the unit the recipes used
+        self.assertEqual(add_up([(800, "g"), (0.5, "kg")], ""), [a(1.3, "kg")])
+        self.assertEqual(add_up([(2, "tl"), (1, "rkl")], ""), [a(25, "ml")])
+        self.assertEqual(add_up([(1.5, "dl"), (1, "l")], "l"), [a(1.15, "l")])
+        self.assertEqual(add_up([(2, ""), (1, "kpl")], "kpl"), [a(3, "kpl")])           # "2 eggs" are pieces
+        self.assertEqual(add_up([(500, "g"), (2, "kpl")], "kpl"), [a(2, "kpl"), a(500, "g")])   # can't be added
+        self.assertEqual(add_up([(None, ""), (None, "")], ""), [])
+        self.assertEqual(add_up([(None, ""), (1, "tl")], ""), [a(1, "tl")])
+        self.assertEqual(add_up([(466.666, "g")], "g"), [a(467, "g")])
+        self.assertEqual(add_up([(5.25, "kpl"), (0.5, "tlk")], "kpl"), [a(6, "kpl"), a(1, "tlk")])   # whole pieces
+
+    def test_due(self):
+        from app.groceries import is_due
+        self.assertTrue(is_due("week", None, "2027-01-16"))
+        self.assertTrue(is_due("week", "2027-01-09", "2027-01-16"))
+        self.assertFalse(is_due("2weeks", "2027-01-09", "2027-01-16"))
+        self.assertTrue(is_due("2weeks", "2027-01-02", "2027-01-16"))
+        self.assertFalse(is_due("month", "2026-12-26", "2027-01-16"))
+        self.assertTrue(is_due("month", "2026-12-19", "2027-01-16"))
+        self.assertFalse(is_due("ask", None, "2027-01-16"))
+
+
+class GroceryTest(PlannerTest):
+    """The grocery list from a plan. Runs on the planner's setup (the family, fish and rice)."""
+
+    def setUp(self):
+        super().setUp()
+        from app.groceries import Groceries
+        self.g = Groceries(self.store.db, self.store, self.settings, self.planner)
+        self.milk = ing_id(self.store, "Maito")
+        self.salt = ing_id(self.store, "Suola")
+
+    def line(self, v, name_en, lst="main"):
+        return next((x for x in v["lines"] if x["en"] == name_en and x["list"] == lst), None)
+
+    # the planner's tests don't run twice
+    test_frame = test_attendance_defaults = test_suggest_follows_the_rules = None
+    test_scale_kids_and_warnings = test_extra_run_and_swap_and_lock = test_people_and_day_type = None
+
+    def test_list_from_plan(self):
+        stew = self.store.save_recipe({"name_fi": "Pata", "portions": 4, "keeps_days": 2, "items": [
+            {"ingredient_id": self.rice, "amount": 2, "unit": "dl"}, {"ingredient_id": self.salt, "amount": 1, "unit": "tl"},
+            {"ingredient_id": self.milk, "amount": 5, "unit": "dl"}]})["id"]
+        fish = self.store.save_recipe({"name_fi": "Lohi", "portions": 4, "keeps_days": 1, "items": [
+            {"ingredient_id": self.fish, "amount": 400, "unit": "g"}, {"ingredient_id": self.rice, "amount": 1, "unit": "dl"}]})["id"]
+        hot = self.store.save_recipe({"name_fi": "Tulinen", "portions": 4, "keeps_days": 1, "not_for_kids": True, "items": [
+            {"ingredient_id": self.rice, "amount": 1, "unit": "dl"}]})["id"]
+        pid = self.planner.create({"start": self.START.isoformat(), "suggest": False})["plan"]["id"]
+        # Mon dinner + Tue lunch: 4.6 portions → ×1.25. Thu dinner fish (+ Fri lunch: ×1.25) → the extra run
+        self.planner.save_session({"plan_id": pid, "recipe_id": stew, "slots": [
+            {"date": "2027-01-18", "meal": "dinner"}, {"date": "2027-01-19", "meal": "lunch"}]})
+        self.planner.save_session({"plan_id": pid, "recipe_id": fish, "slots": [{"date": "2027-01-21", "meal": "dinner"}]})
+        self.planner.save_session({"plan_id": pid, "recipe_id": hot, "slots": [{"date": "2027-01-17", "meal": "dinner"}]})
+        self.planner.set_status({"id": pid, "confirmed": True})
+        v = self.g.view()                                  # the confirmed plan is found by itself
+        self.assertEqual(v["plan"]["id"], pid)
+        self.assertEqual(v["extra_run"], "2027-01-21")
+        fish_line = self.line(v, "Test fish", "extra")
+        self.assertEqual((fish_line["amounts"], fish_line["recipes"]), ([{"amount": 500, "unit": "g"}], [{"fi": "Lohi", "en": ""}]))
+        self.assertIsNone(self.line(v, "Test fish", "main"))
+        # rice: 2 dl × 1.25 + 1 dl × 1.25 (the fish's rice doesn't spoil: main shop) + 1 dl × the hot dish's scale
+        scale = {s["recipe_id"]: s["scale"] for s in self.planner.view(pid)["plan"]["sessions"]}
+        self.assertEqual(scale[fish], 1.25)
+        self.assertEqual(self.line(v, "Test rice")["amounts"], [{"amount": 2.5 + 1.25 + scale[hot], "unit": "dl"}])
+        self.assertTrue(self.line(v, "Salt")["pantry"])
+        self.assertEqual(self.line(v, "Piltti baby food")["amounts"], [{"amount": 2, "unit": "prk"}])   # Sun dinner + Mon lunch
+        # milk is bought in litres: 5 dl × 1.25
+        self.assertEqual(self.line(v, "Milk")["amounts"], [{"amount": 0.62, "unit": "l"}])
+
+        # ticks stay when the line is still the same; a bigger amount shows the line again
+        v = self.g.tick({"plan": pid, "key": self.line(v, "Milk")["key"], "ticked": True})
+        self.assertTrue(self.line(v, "Milk")["ticked"])
+        sid = next(s["id"] for s in self.planner.view(pid)["plan"]["sessions"] if s["recipe_id"] == stew)
+        self.planner.save_session({"id": sid, "recipe_id": stew, "slots": [
+            {"date": "2027-01-18", "meal": "dinner"}, {"date": "2027-01-19", "meal": "lunch"}], "scale": 2})
+        ln = self.line(self.g.view(pid), "Milk")
+        self.assertEqual((ln["ticked"], ln["was"], ln["amounts"]), (False, [{"amount": 0.62, "unit": "l"}], [{"amount": 1, "unit": "l"}]))
+        with self.assertRaisesRegex(ValueError, "no longer"):
+            self.g.tick({"plan": pid, "key": "i99999:main", "ticked": True})
+
+        # own items: from the dictionary they join the recipe line, own text is its own line
+        v = self.g.add({"plan": pid, "ingredient_id": self.milk, "amount": 1, "unit": "l"})
+        self.assertEqual(self.line(v, "Milk")["amounts"], [{"amount": 2, "unit": "l"}])
+        v = self.g.add({"plan": pid, "text_fi": "Vessapaperi", "amount": 1, "unit": "pkt"})
+        own = next(x for x in v["lines"] if x["fi"] == "Vessapaperi")
+        self.assertEqual((own["section"], own["amounts"], own["key"]), ("other", [{"amount": 1, "unit": "pkt"}], "tvessapaperi:main"))
+        self.assertIsNone(v["suggest_regular"])
+        v = self.g.remove({"id": own["items"][0]["id"]})
+        self.assertFalse(any(x["fi"] == "Vessapaperi" for x in v["lines"]))
+        with self.assertRaisesRegex(ValueError, "name"):
+            self.g.add({"plan": pid, "text_fi": " "})
+
+    def test_regular_items(self):
+        reg = self.g.save_regular({"ingredient_id": self.milk, "amount": 2, "unit": "l", "every": "week"})["regulars"]
+        coffee = self.g.save_regular({"text_fi": "Kahvi", "text_en": "Coffee", "amount": 1, "unit": "pkt", "every": "2weeks"})
+        coffee_id = next(r["id"] for r in coffee["regulars"] if r["text_en"] == "Coffee")
+        self.g.save_regular({"text_fi": "Kynttilät", "every": "ask"})
+        with self.assertRaises(ValueError):
+            self.g.save_regular({"text_fi": "X", "every": "daily"})
+        p1 = self.planner.create({"start": self.START.isoformat(), "suggest": False})["plan"]["id"]
+        r = {x["text_en"] or x["text_fi"]: x for x in self.g.regulars_for(p1)["regulars"]}
+        self.assertEqual((r["Milk"]["due"], r["Coffee"]["due"], r["Kynttilät"]["due"]), (True, True, False))
+        v = self.g.set_regulars({"plan": p1, "ids": [x["id"] for x in r.values() if x["due"]]})
+        self.planner.set_status({"id": p1, "confirmed": True})
+        self.assertEqual(self.line(v, "Milk")["amounts"], [{"amount": 2, "unit": "l"}])
+        self.assertTrue(self.line(v, "Coffee")["regular"])
+        # next week milk is due again, coffee isn't; the week after that, coffee is
+        p2 = self.planner.create({"start": "2027-01-23", "suggest": False})["plan"]["id"]
+        r = {x["text_en"] or x["text_fi"]: x for x in self.g.regulars_for(p2)["regulars"]}
+        self.assertEqual((r["Milk"]["due"], r["Coffee"]["due"], r["Milk"]["last"]), (True, False, "2027-01-16"))
+        self.g.set_regulars({"plan": p2, "ids": [reg[0]["id"]]})
+        self.planner.set_status({"id": p2, "confirmed": True})
+        p3 = self.planner.create({"start": "2027-01-30", "suggest": False})["plan"]["id"]
+        self.assertTrue(next(x for x in self.g.regulars_for(p3)["regulars"] if x["id"] == coffee_id)["due"])
+        # setting the list again removes what's no longer chosen
+        v = self.g.set_regulars({"plan": p1, "ids": []})
+        self.assertIsNone(self.line(v, "Milk"))
+
+    def test_own_item_three_weeks_in_a_row(self):
+        for i, start in enumerate(("2027-01-02", "2027-01-09", "2027-01-16")):
+            pid = self.planner.create({"start": start, "suggest": False})["plan"]["id"]
+            v = self.g.add({"plan": pid, "text_fi": "vessapaperi", "list": "main"})
+            self.assertEqual(v["suggest_regular"] is not None, i == 2, start)
+        self.g.save_regular({**v["suggest_regular"], "every": "2weeks"})
+        pid = self.planner.create({"start": "2027-01-23", "suggest": False})["plan"]["id"]
+        self.assertIsNone(self.g.add({"plan": pid, "text_fi": "Vessapaperi"})["suggest_regular"])   # it's regular now
+
+    def test_preserving_leaves_out_the_garden(self):
+        beet = ing_id(self.store, "Punajuuri")
+        vinegar = self.store.save_ingredient({"name_fi": "Etikka", "name_en": "Vinegar", "section": "spices"})["id"]
+        pickle = self.store.save_recipe({"name_fi": "Punajuuret", "category": "preserve", "portions": 10, "keeps_days": 30,
+                                         "items": [{"ingredient_id": beet, "amount": 2, "unit": "kg"},
+                                                   {"ingredient_id": vinegar, "amount": 3, "unit": "dl"}]})["id"]
+        pid = self.planner.create({"start": self.START.isoformat(), "suggest": False})["plan"]["id"]
+        self.planner.save_session({"plan_id": pid, "recipe_id": pickle, "slots": []})
+        v = self.g.view(pid)
+        self.assertEqual([x["en"] for x in v["lines"]], ["Vinegar"])
+
+    def test_store_order(self):
+        order = self.g.set_order({"order": ["dairy", "produce"]})["section_order"]
+        self.assertEqual(order[:3], ["dairy", "produce", "bread"])
+        with self.assertRaises(ValueError):
+            self.g.set_order({"order": ["nope"]})
+
+
 class ServerTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -455,7 +605,7 @@ class ServerTest(unittest.TestCase):
 
     def test_pages(self):
         for path in ("/", "/recipes", "/recipes/new", "/recipes/12", "/recipes/12/edit", "/ingredients", "/settings",
-                     "/sw.js", "/manifest.webmanifest", "/static/app.js", "/static/icons/icon-192.png"):
+                     "/plan", "/groceries", "/sw.js", "/manifest.webmanifest", "/static/app.js", "/static/icons/icon-192.png"):
             with self.subTest(path=path):
                 code, body, _ = self.call(path)
                 self.assertEqual(code, 200)
@@ -501,6 +651,14 @@ class ServerTest(unittest.TestCase):
         code, body, _ = self.call("/api/days?from=2026-12-24&days=3")
         self.assertEqual([d["type"] for d in json.loads(body)["days"]], ["weekend"] * 3)
         self.assertEqual(self.call("/api/days?days=500")[0], 400)
+
+    def test_groceries_api(self):
+        code, body, _ = self.call("/api/groceries")
+        self.assertEqual(code, 200, body)
+        self.assertIsNone(json.loads(body)["plan"])                   # nothing confirmed yet
+        code, body, _ = self.call("/api/regulars/save", {"text_fi": "Kahvi", "text_en": "Coffee", "every": "week"})
+        self.assertEqual((code, json.loads(body)["regulars"][-1]["text_en"]), (200, "Coffee"))
+        self.assertEqual(self.call("/api/groceries/tick", {"plan": 999, "key": "x"})[0], 400)
 
     def test_post_needs_json(self):
         code, _, _ = self.call("/api/recipes/delete", {"id": 1}, ctype="text/plain")

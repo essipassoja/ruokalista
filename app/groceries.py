@@ -1,0 +1,380 @@
+"""The grocery list of a plan: what its recipes need, added up and converted to the unit we buy in,
+plus regular items and our own items, in two lists (the main shop and the extra run), with ticks
+that both of us can set at the same time.
+
+The lines from recipes aren't stored: they are worked out from the plan every time, so swapping a
+dish after confirming changes the list by itself. A tick belongs to a line (an ingredient on one of
+the two lists), so it stays while that line is still needed.
+"""
+from __future__ import annotations
+
+import json
+import math
+from datetime import date, timedelta
+
+from . import vocab
+from .db import DB
+from .planner import Planner
+from .settings import Settings
+from .store import Store, _id, _number, _text, fold
+
+LISTS = ("main", "extra")
+EVERY = {"week": 7, "2weeks": 14, "month": 28, "ask": None}   # how often a regular item is bought: days
+MAX_OWN = 300
+PILTTI = ("Piltti", "Piltti baby food", "baby", "prk")
+
+
+# ---------------- adding amounts up ----------------
+def nice(x: float) -> float:
+    """Rounded for a shopping list: 0.25 kg, 1.5 l, 467 g."""
+    if x < 10:
+        return round(x, 2)
+    if x < 100:
+        return round(x, 1)
+    return float(round(x))
+
+
+def add_up(parts: list[tuple[float | None, str]], buy_unit: str = "") -> list[dict]:
+    """[(amount, unit)] → [{"amount", "unit"}]. Mass units are added together (g, kg), and so are
+    volume units (tl, rkl, dl, l…); each count unit (kpl, pkt…) is added up on its own and rounded
+    up to whole pieces. A total
+    is shown in the unit we buy it in when that is of the same kind, else in the unit the recipes
+    used, or a sensible one (g/kg, ml/dl/l). Lines without an amount ("salt") count only when no
+    line has one. The unit we buy it in comes first."""
+    sums: dict[str, float] = {}           # mass | volume | a count unit → total (g, ml, or pieces)
+    seen: dict[str, set] = {}
+    for amount, unit in parts:
+        if amount is None:
+            continue
+        u = vocab.UNIT.get(unit) or vocab.UNIT[""]
+        kind, size = u[3], u[4]
+        if kind == "count":
+            kind, size, unit = (unit or "kpl"), 1, (unit or "kpl")   # "2 eggs" is 2 kpl
+        sums[kind] = sums.get(kind, 0.0) + amount * size
+        seen.setdefault(kind, set()).add(unit)
+    bu = vocab.UNIT.get(buy_unit)
+    out = []
+    for kind, total in sums.items():
+        if kind in ("mass", "volume"):
+            if bu and bu[3] == kind:
+                unit = buy_unit
+            elif len(seen[kind]) == 1:
+                unit = next(iter(seen[kind]))
+            elif kind == "mass":
+                unit = "kg" if total >= 1000 else "g"
+            else:
+                unit = "l" if total >= 1000 else "dl" if total >= 100 else "ml"
+            out.append({"amount": nice(total / vocab.UNIT[unit][4]), "unit": unit})
+        else:
+            out.append({"amount": float(math.ceil(total - 1e-9)) or 1.0, "unit": kind})   # 5.25 onions: buy 6
+    first = lambda a: 0 if a["unit"] == buy_unit else 1   # noqa: E731
+    return sorted(out, key=first)
+
+
+def is_due(every: str, last: str | None, start: str) -> bool:
+    """A regular item is due when it hasn't been on a confirmed list for its interval. "Ask every
+    time" is never ticked beforehand. Skipping it one week brings it back the next."""
+    days = EVERY.get(every)
+    if days is None:
+        return False
+    if last is None:
+        return True
+    return (date.fromisoformat(start) - date.fromisoformat(last)).days >= days
+
+
+class Groceries:
+    def __init__(self, db: DB, store: Store, settings: Settings, planner: Planner):
+        self.db, self.store, self.settings, self.planner = db, store, settings, planner
+
+    # ================================================================ which plan
+    def _plan_row(self, plan_id) -> dict:
+        rows = self.db.query("SELECT id, start, shop_day, status FROM plans WHERE id=?", (_id(plan_id, "plan"),))
+        if not rows:
+            raise ValueError("Suunnitelmaa ei löydy / Plan not found")
+        return rows[0]
+
+    @staticmethod
+    def _end(p: dict) -> str:
+        return (date.fromisoformat(p["start"]) + timedelta(days=7 if p["shop_day"] == "sat" else 6)).isoformat()
+
+    def default_plan(self) -> int | None:
+        """The confirmed plan we're shopping for now: the first one that hasn't ended, else the latest."""
+        today = self.settings.today().isoformat()
+        rows = self.db.query("SELECT id, start, shop_day FROM plans WHERE status='confirmed' ORDER BY start")
+        for p in rows:
+            if self._end(p) >= today:
+                return p["id"]
+        return rows[-1]["id"] if rows else None
+
+    # ================================================================ the lines
+    def _ingredients(self) -> dict[int, dict]:
+        rows = self.db.query("SELECT id, name_fi, name_en, section, buy_unit, perishable, pantry FROM ingredients")
+        return {r["id"]: r for r in rows}
+
+    def _piltti(self, ings: dict[int, dict]) -> dict:
+        """The Piltti jar in the dictionary; added there if someone deleted it."""
+        for g in ings.values():
+            if fold(g["name_fi"]) == "piltti":
+                return g
+        with self.db.tx() as c:
+            c.execute("INSERT INTO ingredients(name_fi, name_en, section, buy_unit) VALUES(?,?,?,?)", PILTTI)
+        ings.update(self._ingredients())
+        return next(g for g in ings.values() if fold(g["name_fi"]) == "piltti")
+
+    @staticmethod
+    def text_key(fi: str, en: str) -> str:
+        return "t" + fold(fi or en)
+
+    def lines(self, plan_id) -> tuple[dict, list[dict]]:
+        """(the plan view, the grocery lines)."""
+        pv = self.planner.view(plan_id)
+        p = pv["plan"]
+        ings = self._ingredients()
+        acc: dict[str, dict] = {}
+
+        def line(key: str, lst: str, g: dict | None, fi="", en="") -> dict:
+            if key not in acc:
+                acc[key] = {"key": key, "list": lst, "ingredient_id": g["id"] if g else None,
+                            "fi": g["name_fi"] if g else fi, "en": g["name_en"] if g else en,
+                            "section": g["section"] if g else "other", "buy_unit": g["buy_unit"] if g else "",
+                            "perishable": bool(g and g["perishable"]), "pantry": bool(g and g["pantry"]),
+                            "parts": [], "recipes": [], "items": [], "regular": False}
+            return acc[key]
+
+        recipes: dict[int, dict] = {}
+        for s in p["sessions"]:
+            r = recipes.get(s["recipe_id"]) or recipes.setdefault(s["recipe_id"], self.store.recipe(s["recipe_id"]))
+            name = {"fi": r["name_fi"], "en": r["name_en"]}
+            for it in r["items"]:
+                g = ings.get(it["ingredient_id"]) if not it["heading"] else None
+                if not g:
+                    continue
+                if r["category"] == "preserve" and g["section"] == "produce":
+                    continue                                  # the harvest comes from our garden
+                lst = "extra" if s["window"] == "extra" and g["perishable"] else "main"
+                ln = line(f"i{g['id']}:{lst}", lst, g)
+                ln["parts"].append((it["amount"] * s["scale"] if it["amount"] is not None else None, it["unit"]))
+                if name not in ln["recipes"]:
+                    ln["recipes"].append(name)
+        if p["piltti"]:
+            g = self._piltti(ings)
+            ln = line(f"i{g['id']}:main", "main", g)
+            unit = g["buy_unit"] if (vocab.UNIT.get(g["buy_unit"]) or vocab.UNIT[""])[3] == "count" else "kpl"
+            ln["parts"].append((float(p["piltti"]), unit))
+            ln["recipes"].append({"fi": "Ei lapsille -ateriat", "en": "Not-for-kids meals"})
+        for row in self.db.query("SELECT * FROM grocery_items WHERE plan_id=? ORDER BY id", (p["id"],)):
+            g = ings.get(row["ingredient_id"])
+            key = (f"i{g['id']}" if g else self.text_key(row["text_fi"], row["text_en"])) + ":" + row["list"]
+            ln = line(key, row["list"], g, row["text_fi"], row["text_en"])
+            ln["parts"].append((row["amount"], row["unit"]))
+            ln["items"].append({"id": row["id"], "source": row["source"], "amount": row["amount"], "unit": row["unit"]})
+            ln["regular"] = ln["regular"] or row["source"] == "regular"
+        ticks = {r["key"]: r["amounts"] for r in self.db.query("SELECT key, amounts FROM grocery_ticks WHERE plan_id=?", (p["id"],))}
+        out = []
+        for ln in acc.values():
+            ln["amounts"] = add_up(ln.pop("parts"), ln["buy_unit"])
+            snap = json.dumps(ln["amounts"])
+            tick = ticks.get(ln["key"])
+            ln["ticked"] = tick == snap
+            # ticked before, but more is needed now (a bigger dish): shown again with what was bought
+            ln["was"] = json.loads(tick) if tick is not None and tick != snap else None
+            ln["pantry"] = ln["pantry"] and not ln["items"]     # added by hand: it's needed
+            out.append(ln)
+        return pv, out
+
+    def view(self, plan_id=None) -> dict:
+        if plan_id in (None, ""):
+            plan_id = self.default_plan()
+        confirmed = self.db.query("SELECT id, start, shop_day, status FROM plans WHERE status='confirmed' ORDER BY start")
+        base = {"today": self.settings.today().isoformat(), "section_order": self.settings.values()["section_order"],
+                "plans": [{"id": x["id"], "start": x["start"], "end": self._end(x)} for x in confirmed]}
+        if plan_id is None:
+            draft = self.db.query("SELECT start FROM plans WHERE status='draft' ORDER BY start DESC LIMIT 1")
+            return {**base, "plan": None, "draft": draft[0]["start"] if draft else None}
+        pv, lines = self.lines(plan_id)
+        fr = pv["frame"]
+        own = self.db.query("SELECT text_fi, text_en, max(id) AS last FROM grocery_items WHERE ingredient_id IS NULL "
+                            "GROUP BY lower(text_fi), lower(text_en) ORDER BY last DESC LIMIT 100")
+        return {**base,
+                "plan": {"id": pv["plan"]["id"], "status": pv["plan"]["status"], "start": fr["start"], "end": fr["end"],
+                         "shop_date": fr["shop_date"]},
+                "extra_run": fr["extra_run"]["date"] if fr["extra_run"] else None,
+                "lines": lines,
+                "own_texts": [{"fi": r["text_fi"], "en": r["text_en"]} for r in own]}
+
+    # ================================================================ changing the list
+    def _item(self, d: dict) -> dict:
+        """An item added by hand: from the dictionary, or our own text."""
+        ing_id = _id(d["ingredient_id"], "ingredient_id") if d.get("ingredient_id") else None
+        fi, en = _text(d, "text_fi"), _text(d, "text_en")
+        if ing_id:
+            rows = self.db.query("SELECT name_fi, name_en FROM ingredients WHERE id=?", (ing_id,))
+            if not rows:
+                raise ValueError("Ainesosaa ei löydy / Ingredient not found")
+            fi, en = rows[0]["name_fi"], rows[0]["name_en"]
+        elif not fi and not en:
+            raise ValueError("Anna tuotteen nimi / Give the item a name")
+        unit = d.get("unit") or ""
+        if unit not in vocab.UNIT:
+            raise ValueError(f"unit: tuntematon / unknown {unit!r}")
+        return {"ingredient_id": ing_id, "text_fi": fi, "text_en": en,
+                "amount": _number(d, "amount", 0, 100000, optional=True), "unit": unit}
+
+    def add(self, d: dict) -> dict:
+        if not isinstance(d, dict):
+            raise ValueError("Virheellinen / Invalid")
+        p = self._plan_row(d.get("plan"))
+        it = self._item(d)
+        lst = d.get("list") or "main"
+        if lst not in LISTS:
+            raise ValueError("list: main | extra")
+        if self.db.query("SELECT count(*) AS n FROM grocery_items WHERE plan_id=?", (p["id"],))[0]["n"] >= MAX_OWN:
+            raise ValueError(f"Enintään {MAX_OWN} omaa tuotetta / At most {MAX_OWN} own items")
+        with self.db.tx() as c:
+            c.execute("INSERT INTO grocery_items(plan_id, ingredient_id, text_fi, text_en, amount, unit, list, source) "
+                      "VALUES(?,?,?,?,?,?,?,'own')", (p["id"], it["ingredient_id"], it["text_fi"], it["text_en"],
+                                                      it["amount"], it["unit"], lst))
+        return {**self.view(p["id"]), "suggest_regular": self._three_in_a_row(p, it)}
+
+    def _same(self, row: dict, it: dict) -> bool:
+        if it["ingredient_id"]:
+            return row["ingredient_id"] == it["ingredient_id"]
+        return not row["ingredient_id"] and self.text_key(row["text_fi"], row["text_en"]) == \
+            self.text_key(it["text_fi"], it["text_en"])
+
+    def _three_in_a_row(self, p: dict, it: dict) -> dict | None:
+        """An own item on this week's list and the two weeks' before is offered as a regular item."""
+        if any(self._same(r, it) for r in self.db.query("SELECT ingredient_id, text_fi, text_en FROM regular_items")):
+            return None
+        start = date.fromisoformat(p["start"])
+        for back in (1, 2):
+            rows = self.db.query("SELECT g.ingredient_id, g.text_fi, g.text_en FROM grocery_items g JOIN plans x "
+                                 "ON x.id=g.plan_id WHERE x.start=? AND g.source='own'",
+                                 ((start - timedelta(days=7 * back)).isoformat(),))
+            if not any(self._same(r, it) for r in rows):
+                return None
+        return it
+
+    def remove(self, d: dict) -> dict:
+        rid = _id(d.get("id"), "id")
+        rows = self.db.query("SELECT plan_id FROM grocery_items WHERE id=?", (rid,))
+        if not rows:
+            raise ValueError("Tuotetta ei löydy / Item not found")
+        with self.db.tx() as c:
+            c.execute("DELETE FROM grocery_items WHERE id=?", (rid,))
+        return self.view(rows[0]["plan_id"])
+
+    def link(self, d: dict) -> dict:
+        """Our own item, saved in the dictionary afterwards, becomes that ingredient."""
+        rid = _id(d.get("id"), "id")
+        rows = self.db.query("SELECT plan_id FROM grocery_items WHERE id=?", (rid,))
+        if not rows:
+            raise ValueError("Tuotetta ei löydy / Item not found")
+        it = self._item({"ingredient_id": d.get("ingredient_id")})
+        if not it["ingredient_id"]:
+            raise ValueError("ingredient_id puuttuu / missing")
+        with self.db.tx() as c:
+            c.execute("UPDATE grocery_items SET ingredient_id=?, text_fi=?, text_en=? WHERE id=?",
+                      (it["ingredient_id"], it["text_fi"], it["text_en"], rid))
+        return self.view(rows[0]["plan_id"])
+
+    def tick(self, d: dict) -> dict:
+        p = self._plan_row(d.get("plan"))
+        key = d.get("key")
+        _, lines = self.lines(p["id"])
+        ln = next((x for x in lines if x["key"] == key), None)
+        if ln is None:
+            raise ValueError("Riviä ei ole enää listalla / The line is no longer on the list")
+        with self.db.tx() as c:
+            if d.get("ticked"):
+                c.execute("INSERT INTO grocery_ticks(plan_id, key, amounts) VALUES(?,?,?) ON CONFLICT(plan_id, key) "
+                          "DO UPDATE SET amounts=excluded.amounts", (p["id"], key, json.dumps(ln["amounts"])))
+            else:
+                c.execute("DELETE FROM grocery_ticks WHERE plan_id=? AND key=?", (p["id"], key))
+        return self.view(p["id"])
+
+    def clear_ticks(self, d: dict) -> dict:
+        p = self._plan_row(d.get("plan"))
+        with self.db.tx() as c:
+            c.execute("DELETE FROM grocery_ticks WHERE plan_id=?", (p["id"],))
+        return self.view(p["id"])
+
+    def set_order(self, d: dict) -> dict:
+        self.settings.set_section_order(d.get("order"))
+        return {"section_order": self.settings.values()["section_order"]}
+
+    # ================================================================ regular items
+    def regulars(self) -> dict:
+        rows = self.db.query("SELECT r.*, g.name_fi, g.name_en, g.section FROM regular_items r "
+                             "LEFT JOIN ingredients g ON g.id=r.ingredient_id ORDER BY r.pos, r.id")
+        for r in rows:
+            if r["ingredient_id"]:
+                r["text_fi"], r["text_en"] = r.pop("name_fi"), r.pop("name_en")
+            else:
+                r.pop("name_fi"), r.pop("name_en")
+            r["section"] = r["section"] or "other"
+        return {"regulars": rows}
+
+    def save_regular(self, d: dict) -> dict:
+        if not isinstance(d, dict):
+            raise ValueError("Virheellinen / Invalid")
+        it = self._item(d)
+        every = d.get("every") or "week"
+        if every not in EVERY:
+            raise ValueError("every: week | 2weeks | month | ask")
+        rid = _id(d["id"], "id") if d.get("id") else None
+        vals = (it["ingredient_id"], it["text_fi"], it["text_en"], it["amount"], it["unit"], every)
+        with self.db.tx() as c:
+            if rid is None:
+                if c.execute("SELECT count(*) FROM regular_items").fetchone()[0] >= MAX_OWN:
+                    raise ValueError(f"Enintään {MAX_OWN} vakiotuotetta / At most {MAX_OWN} regular items")
+                pos = c.execute("SELECT coalesce(max(pos), 0) + 1 FROM regular_items").fetchone()[0]
+                c.execute("INSERT INTO regular_items(ingredient_id, text_fi, text_en, amount, unit, every, pos) "
+                          "VALUES(?,?,?,?,?,?,?)", (*vals, pos))
+            elif not c.execute("UPDATE regular_items SET ingredient_id=?, text_fi=?, text_en=?, amount=?, unit=?, every=? "
+                               "WHERE id=?", (*vals, rid)).rowcount:
+                raise ValueError("Vakiotuotetta ei löydy / Regular item not found")
+        return self.regulars()
+
+    def delete_regular(self, d: dict) -> dict:
+        with self.db.tx() as c:
+            c.execute("DELETE FROM regular_items WHERE id=?", (_id(d.get("id"), "id"),))
+        return self.regulars()
+
+    def regulars_for(self, plan_id) -> dict:
+        """The regular items for "Add regular items?" when a week is confirmed: which are due, and
+        which are on this plan's list already."""
+        p = self._plan_row(plan_id)
+        last = {r["regular_id"]: r["last"] for r in self.db.query(
+            "SELECT g.regular_id, max(x.start) AS last FROM grocery_items g JOIN plans x ON x.id=g.plan_id "
+            "WHERE g.source='regular' AND x.status='confirmed' AND x.id<>? AND x.start<? GROUP BY g.regular_id",
+            (p["id"], p["start"]))}
+        here = {r["regular_id"] for r in self.db.query(
+            "SELECT regular_id FROM grocery_items WHERE plan_id=? AND source='regular'", (p["id"],))}
+        out = self.regulars()["regulars"]
+        for r in out:
+            r["last"] = last.get(r["id"])
+            r["due"] = is_due(r["every"], r["last"], p["start"])
+            r["added"] = r["id"] in here
+        return {"plan": p["id"], "regulars": out}
+
+    def set_regulars(self, d: dict) -> dict:
+        """Puts exactly these regular items on the plan's list (keeping ticks of those that stay)."""
+        p = self._plan_row(d.get("plan"))
+        ids = d.get("ids")
+        if not isinstance(ids, list):
+            raise ValueError("ids: lista / a list")
+        ids = {_id(x, "ids") for x in ids}
+        regs = {r["id"]: r for r in self.db.query("SELECT * FROM regular_items")}
+        if ids - set(regs):
+            raise ValueError("Vakiotuotetta ei löydy / Regular item not found")
+        here = {r["regular_id"] for r in self.db.query(
+            "SELECT regular_id FROM grocery_items WHERE plan_id=? AND source='regular'", (p["id"],))}
+        with self.db.tx() as c:
+            c.execute(f"DELETE FROM grocery_items WHERE plan_id=? AND source='regular' AND "
+                      f"(regular_id IS NULL OR regular_id NOT IN ({','.join('?' * len(ids))}))", (p["id"], *ids))
+            c.executemany("INSERT INTO grocery_items(plan_id, ingredient_id, text_fi, text_en, amount, unit, list, source, "
+                          "regular_id) VALUES(?,?,?,?,?,?,'main','regular',?)",
+                          [(p["id"], regs[i]["ingredient_id"], regs[i]["text_fi"], regs[i]["text_en"], regs[i]["amount"],
+                            regs[i]["unit"], i) for i in sorted(ids - here)])
+        return self.view(p["id"])

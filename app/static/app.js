@@ -212,3 +212,85 @@ async function ingredientDialog(start = {}) {
     (start.name_fi ? f.en : f.fi).focus();
   });
 }
+
+// ---------------- search for an item: dictionary first, then our own items ----------------
+/** A search box with results under it, for the grocery list and regular items.
+ *  sources(): {ingredients: [...], texts: [{fi, en}]}; onPick({ingredient_id} | {text_fi, text_en});
+ *  the last row adds what was typed as a new item of our own. */
+function itemSearch({ sources, onPick, placeholder = "search_items" }) {
+  const input = h("input", { type: "search", placeholder: L.both(placeholder), autocomplete: "off", enterkeyhint: "go" });
+  const box = h("div", { class: "isearch-results", role: "listbox", hidden: true });
+  const wrap = h("div", { class: "isearch" }, input, box);
+  let rows = [];
+  function pick(x) {
+    input.value = "";
+    box.hidden = true;
+    onPick(x);
+  }
+  function draw() {
+    const q = input.value.trim();
+    if (!q) { box.hidden = true; rows = []; return; }
+    const { ingredients = [], texts = [] } = sources() || {};
+    const found = [
+      ...ingredients.map((g) => ({ g, kind: 0, score: matchScore(q, [g.name_fi, g.name_en]) })),
+      ...texts.map((t) => ({ t, kind: 1, score: matchScore(q, [t.fi, t.en]) })),
+    ].filter((x) => x.score > 0)
+      .sort((a, b) => a.kind - b.kind || b.score - a.score)
+      .slice(0, 12);
+    const hl = highlighter(q);
+    const exact = found.some((x) => [x.g?.name_fi, x.g?.name_en, x.t?.fi, x.t?.en].some((n) => n && fold(n) === fold(q)));
+    rows = found.map((x) => x.g ? { ingredient_id: x.g.id, label: L.bi(x.g.name_fi, x.g.name_en, { hl, inline: true }) }
+      : { text_fi: x.t.fi, text_en: x.t.en, label: L.bi(x.t.fi, x.t.en, { hl, inline: true }) });
+    if (!exact) {
+      const t = L.main === "fi" ? { text_fi: q, text_en: "" } : { text_fi: "", text_en: q };
+      rows.push({ ...t, isNew: true, label: h("span", {}, "+ ", L.t("add_new_item", { inline: true }), ` “${q}”`) });
+    }
+    box.replaceChildren(...rows.map((r, i) => h("button", { type: "button", class: "isearch-row" + (r.isNew ? " new" : "") + (i === 0 ? " first" : ""),
+      role: "option", onclick: () => pick(r) }, r.label)));
+    box.hidden = false;
+  }
+  input.addEventListener("input", draw);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); if (rows.length) pick(rows[0]); }
+    if (e.key === "Escape") { input.value = ""; box.hidden = true; }
+  });
+  return { el: wrap, input };
+}
+
+// ---------------- "Add regular items?" when a week is confirmed ----------------
+const EVERY = ["week", "2weeks", "month", "ask"];
+/** Ticks the regular items that are due; one tap puts the ticked ones on the plan's list.
+ *  Resolves with the new grocery list, or null when cancelled (or there are no regular items). */
+async function regularsDialog(planId) {
+  let data;
+  try { data = await api.get("/api/groceries/regulars?plan=" + planId); } catch (e) { toast(e.message, true); return null; }
+  if (!data.regulars.length) return null;
+  const V = await vocab();
+  return new Promise((resolve) => {
+    const boxes = data.regulars.map((r) => {
+      const cb = h("input", { type: "checkbox", checked: r.added || (r.due && !data.regulars.some((x) => x.added)) });
+      cb.rid = r.id;
+      const amount = r.amount != null ? `${L.num(r.amount)} ${unitText(V, r.unit)}` : "";
+      return h("label", { class: "check" }, cb, h("span", {}, L.bi(r.text_fi, r.text_en, { inline: true }),
+        h("small", {}, [amount, L.tt("every_" + r.every), r.due ? L.tt("due") : ""].filter(Boolean).join(" · "))));
+    });
+    let result = null;
+    const dlg = h("dialog", {},
+      h("form", { method: "dialog" },
+        h("h2", {}, L.t("add_regulars_q")),
+        h("p", { class: "hint" }, L.t("add_regulars_hint")),
+        h("div", { class: "covers" }, boxes),
+        h("div", { class: "actions" },
+          h("button", { type: "button", onclick: () => dlg.close() }, L.t("skip", { inline: true })),
+          h("button", { type: "submit", class: "primary" }, L.t("add_to_list", { inline: true })))));
+    dlg.querySelector("form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const ids = boxes.map((b) => b.querySelector("input")).filter((cb) => cb.checked).map((cb) => cb.rid);
+      try { result = await api.post("/api/groceries/regulars/set", { plan: planId, ids }); dlg.close(); }
+      catch (ex) { toast(ex.message, true); }
+    });
+    dlg.addEventListener("close", () => { dlg.remove(); resolve(result); });
+    document.body.append(dlg);
+    dlg.showModal();
+  });
+}

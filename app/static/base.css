@@ -129,3 +129,13 @@ dialog form { display: grid; gap: 12px; }
 dialog .actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 @media (max-width: 560px) { .two { grid-template-columns: 1fr; } }
+
+/* ---------- item search (grocery list, regular items) ---------- */
+.isearch { position: relative; flex: 1; min-width: 200px; }
+.isearch input { width: 100%; }
+.isearch-results { position: absolute; z-index: 10; left: 0; right: 0; top: calc(100% + 4px); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); display: grid; max-height: 50vh; overflow: auto; }
+.isearch-row { border: 0; border-radius: 0; justify-content: flex-start; text-align: left; min-height: 44px; background: transparent; }
+.isearch-row + .isearch-row { border-top: 1px solid var(--border); }
+.isearch-row.first { background: var(--accent-soft); }
+.isearch-row.new { color: var(--accent-strong); font-weight: 600; }

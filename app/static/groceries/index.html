@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ostoslista · Ruokalista</title>
+<link rel="icon" href="/static/icons/icon-192.png">
+<link rel="stylesheet" href="/static/base.css">
+<link rel="stylesheet" href="/static/groceries/groceries.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ruokalista">
+<meta name="theme-color" content="#f4f3f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121211" media="(prefers-color-scheme: dark)">
+<script src="/static/i18n.js" defer></script>
+<script src="/static/app.js" defer></script>
+<script src="/static/groceries/groceries.js" defer></script>
+</head>
+<body class="groceries-page">
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <button class="menu-btn" id="menuBtn" data-t-label="open_menu" aria-controls="drawer" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+      </button>
+      <h1 data-t="groceries"></h1>
+    </div>
+    <button id="langBtn" class="lang-btn" data-t-label="switch_lang">FI</button>
+  </header>
+
+  <nav class="period" aria-label="Period">
+    <button class="icon" id="prev" data-t-label="prev_period">‹</button>
+    <div class="period-mid">
+      <h2 id="range"></h2>
+      <div class="badges" id="periodInfo"></div>
+    </div>
+    <button class="icon" id="next" data-t-label="next_period">›</button>
+  </nav>
+
+  <div class="addbar" id="addbar" hidden>
+    <div id="search"></div>
+    <input type="text" id="amount" inputmode="decimal" data-t-ph="amount" data-t-label="amount" class="amount">
+    <select id="unit" data-t-label="unit"></select>
+    <select id="list" data-t-label="which_list" hidden></select>
+  </div>
+  <div class="toolbar" id="toolbar" hidden>
+    <span class="progress" id="progress"></span>
+    <span class="spacer"></span>
+    <button type="button" id="hideTicked" aria-pressed="false"><span data-t="hide_ticked" data-inline></span></button>
+    <button type="button" id="arrange" aria-pressed="false">⇅ <span data-t="arrange" data-inline></span></button>
+    <button type="button" id="regularsBtn">↻ <span data-t="regulars" data-inline></span></button>
+  </div>
+
+  <main id="main"><p class="muted" data-t="loading"></p></main>
+</div>
+
+<div class="scrim" id="scrim" hidden></div>
+<nav class="drawer" id="drawer" hidden aria-label="Menu">
+  <div class="drawer-head"><strong>Ruokalista</strong>
+    <button class="menu-btn" id="drawerClose" data-t-label="close">✕</button></div>
+  <a href="/plan" data-t="plan"></a>
+  <a href="/groceries" data-t="groceries"></a>
+  <a href="/recipes" data-t="recipes"></a>
+  <a href="/ingredients" data-t="ingredients"></a>
+  <a href="/settings" data-t="settings"></a>
+</nav>
+</body>
+</html>

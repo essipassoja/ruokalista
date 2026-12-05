@@ -339,7 +339,10 @@ What we've cooked before comes from confirmed plans.
 3. **Settings and calendar**: members, lunch days, holidays and periods, Google Calendar, summer/winter mode.
    *Done together with step 1; regular items and holiday food settings come with their own steps.*
 4. **Planner**: sessions, leftovers and lunches, rules, suggesting, editing, baking, guests, confirming. *Done; holiday food comes in step 6, the grocery list from a confirmed week in step 5.*
-5. **Grocery list**: main and extra run, store order, shared ticking, regular items.
+5. **Grocery list**: main and extra run, store order, shared ticking, regular items. *Done. Lines from recipes are
+   worked out from the plan each time instead of being stored, so they follow changes by themselves; only own and
+   regular items and the ticks are stored (`grocery_items`, `grocery_ticks`). Regular items are edited on the grocery
+   list page (Settings links there). Pieces are rounded up to whole ones; package sizes come in step 7.*
 6. **Holiday food**: holiday labels, holiday meals with several dishes, cooking ahead, holiday baking, order-ahead reminders.
 7. **Extras**: today's menu on sahkovahti, history and favourites, own photos, rounding to package sizes, import from web address.
 

@@ -14,6 +14,7 @@ from datetime import date
 
 from . import vocab
 from .config import Config
+from .groceries import Groceries
 from .planner import Planner
 from .settings import Settings
 from .store import Store
@@ -23,6 +24,7 @@ STATIC = Path(__file__).parent / "static"
 PAGES = {
     "/": "recipes/index.html", "/recipes": "recipes/index.html", "/recipes/new": "edit/index.html",
     "/ingredients": "ingredients/index.html", "/settings": "settings/index.html", "/plan": "plan/index.html",
+    "/groceries": "groceries/index.html",
     "/sw.js": "sw.js", "/manifest.webmanifest": "manifest.webmanifest",
 }
 PAGE_PATTERNS = [
@@ -46,6 +48,7 @@ class App:
     def __init__(self, cfg: Config, store: Store, settings: Settings, planner: Planner | None = None):
         self.cfg, self.store, self.settings = cfg, store, settings
         self.planner = planner or Planner(store.db, store, settings)
+        self.groceries = Groceries(store.db, store, settings, self.planner)
 
     # ---------------- endpoints ----------------
     def vocab(self, _q):
@@ -140,10 +143,48 @@ class App:
     def session_swap(self, _q, body):
         return self.planner.swap_session(body)
 
+    # ---------------- the grocery list ----------------
+    def grocery_list(self, q):
+        return self.groceries.view(q["plan"][0] if q.get("plan") else None)
+
+    def grocery_add(self, _q, body):
+        return self.groceries.add(body)
+
+    def grocery_remove(self, _q, body):
+        return self.groceries.remove(body)
+
+    def grocery_link(self, _q, body):
+        return self.groceries.link(body)
+
+    def grocery_tick(self, _q, body):
+        return self.groceries.tick(body)
+
+    def grocery_untick(self, _q, body):
+        return self.groceries.clear_ticks(body)
+
+    def grocery_order(self, _q, body):
+        return self.groceries.set_order(body)
+
+    def plan_regulars(self, q):
+        return self.groceries.regulars_for(_one(q, "plan"))
+
+    def plan_set_regulars(self, _q, body):
+        return self.groceries.set_regulars(body)
+
+    def regulars(self, _q):
+        return self.groceries.regulars()
+
+    def regular_save(self, _q, body):
+        return self.groceries.save_regular(body)
+
+    def regular_delete(self, _q, body):
+        return self.groceries.delete_regular(body)
+
     ROUTES = {
         "/api/vocab": "vocab", "/api/ingredients": "ingredients", "/api/recipes": "recipes",
         "/api/recipe": "recipe", "/api/settings": "settings_page", "/api/prefs": "prefs", "/api/days": "days",
         "/api/plan": "plan", "/api/plan/candidates": "plan_candidates",
+        "/api/groceries": "grocery_list", "/api/groceries/regulars": "plan_regulars", "/api/regulars": "regulars",
     }
     POST_ROUTES = {
         "/api/ingredients/save": "save_ingredient", "/api/ingredients/delete": "delete_ingredient",
@@ -153,6 +194,10 @@ class App:
         "/api/plan/people": "plan_people", "/api/plan/status": "plan_status", "/api/plan/day": "plan_day",
         "/api/plan/session/save": "session_save", "/api/plan/session/delete": "session_delete",
         "/api/plan/session/lock": "session_lock", "/api/plan/session/swap": "session_swap",
+        "/api/groceries/add": "grocery_add", "/api/groceries/remove": "grocery_remove", "/api/groceries/link": "grocery_link",
+        "/api/groceries/tick": "grocery_tick", "/api/groceries/untick": "grocery_untick",
+        "/api/groceries/order": "grocery_order", "/api/groceries/regulars/set": "plan_set_regulars",
+        "/api/regulars/save": "regular_save", "/api/regulars/delete": "regular_delete",
     }
 
 

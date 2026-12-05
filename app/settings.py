@@ -214,6 +214,12 @@ class Settings:
                 c.execute("INSERT INTO holiday_periods(name_fi, name_en, start, end) VALUES(?,?,?,?)", vals)
         return self.page()
 
+    def set_section_order(self, order) -> list[str]:
+        """Only the store order, from the grocery list page (arranged while walking through the store)."""
+        s = check_settings({**self.values(), "section_order": order})
+        self.db.set_meta(KEY, json.dumps(s, ensure_ascii=False))
+        return s["section_order"]
+
     # ---------------- weekday or weekend ----------------
     def days(self, start: date, n: int, *, calendar_events: list[dict] | None = None) -> dict:
         """Day type for n days from start, with the reason in both languages.

@@ -115,6 +115,43 @@ MIGRATIONS = [
         PRIMARY KEY (session_id, date, meal)
     );
     """,
+    # 4: the grocery list. Lines from recipes are worked out from the plan every time, so they follow
+    # changes to it; only what we add ourselves (regular and own items) and the ticks are stored.
+    # The names are copied, so an item keeps its name if its dictionary entry is deleted.
+    """
+    CREATE TABLE regular_items (
+        id            INTEGER PRIMARY KEY,
+        ingredient_id INTEGER REFERENCES ingredients(id) ON DELETE SET NULL,
+        text_fi       TEXT NOT NULL DEFAULT '',
+        text_en       TEXT NOT NULL DEFAULT '',
+        amount        REAL,
+        unit          TEXT NOT NULL DEFAULT '',
+        every         TEXT NOT NULL DEFAULT 'week',   -- week | 2weeks | month | ask
+        pos           INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE grocery_items (
+        id            INTEGER PRIMARY KEY,
+        plan_id       INTEGER NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
+        ingredient_id INTEGER REFERENCES ingredients(id) ON DELETE SET NULL,
+        text_fi       TEXT NOT NULL DEFAULT '',
+        text_en       TEXT NOT NULL DEFAULT '',
+        amount        REAL,
+        unit          TEXT NOT NULL DEFAULT '',
+        list          TEXT NOT NULL DEFAULT 'main',   -- main | extra
+        source        TEXT NOT NULL,                  -- regular | own
+        regular_id    INTEGER REFERENCES regular_items(id) ON DELETE SET NULL,
+        created       TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX grocery_items_plan ON grocery_items(plan_id);
+    -- a ticked line; amounts is what the line said when it was ticked, so a line that grows
+    -- afterwards (a bigger dish) shows up again
+    CREATE TABLE grocery_ticks (
+        plan_id  INTEGER NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
+        key      TEXT NOT NULL,
+        amounts  TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (plan_id, key)
+    );
+    """,
 ]
 
 

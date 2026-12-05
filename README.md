@@ -30,8 +30,18 @@ gets learned along the way. The full plan is in [PLAN.md](PLAN.md).
   covers, switch a day between weekday and weekend, add breakfasts, baking, drinks and preserving, and confirm the
   week. Fresh food cooked late in the week goes on an **extra run** list. Gaps and broken rules are shown, not hidden.
 
-Coming next, in this order: the grocery list, holiday food.
-See [PLAN.md](PLAN.md) § 12.
+- **Grocery list** (`/groceries`): made from the confirmed week. Each ingredient once, amounts scaled to the week and
+  added up (g + kg, tl + rkl + dl…), shown in the unit we buy it in; pieces rounded up. A **main shop** list and an
+  **extra run** list (fresh food for the end of the week), grouped by store section in the order we walk through
+  Prisma Kempele: arrange the sections once by dragging them on the list. Staples that are always at home are on a
+  separate "check you have these" list. Add own items with the same two-language search; a new one can be saved in
+  the ingredient list afterwards. Both of us can tick items at the same time (the list refreshes every few seconds);
+  swapping a dish after confirming updates the list and keeps the ticks, and a line that grows shows up again.
+  **Regular items** (milk, coffee, bread…) with how often they're bought: when a week is confirmed, the ones that are
+  due are offered already ticked. An own item added three weeks in a row is offered as a regular item.
+  Preserving recipes only put what we buy on the list, not the garden produce; "not for kids" meals add Piltti jars.
+
+Coming next: holiday food. See [PLAN.md](PLAN.md) § 12.
 
 It runs with **only Python 3.11+, no packages to install** (on **Windows** also run `pip install tzdata`).
 
@@ -118,6 +128,14 @@ All JSON. Changes are `POST` with `Content-Type: application/json`.
 | `POST /api/plan/delete` | `{"id"}` |
 | `POST /api/plan/session/save` | add or change a dish: `{"id"?, "plan_id", "recipe_id", "cook_date", "slots": [{"date", "meal"}], "scale"?}` |
 | `POST /api/plan/session/lock`, `…/swap`, `…/delete` | `{"id", "locked"?}` |
+| `GET /api/groceries?plan=N` | a plan's grocery list (default: the confirmed week we're shopping for) |
+| `POST /api/groceries/add` | `{"plan", "ingredient_id" \| "text_fi"/"text_en", "amount"?, "unit"?, "list": "main" \| "extra"}` |
+| `POST /api/groceries/remove`, `…/link` | an own item: `{"id"}`, `{"id", "ingredient_id"}` |
+| `POST /api/groceries/tick` | `{"plan", "key", "ticked"}`; `…/untick` `{"plan"}` clears them all |
+| `POST /api/groceries/order` | `{"order": [section keys]}`: the store order |
+| `GET /api/groceries/regulars?plan=N` | regular items, which are due, which are on that list |
+| `POST /api/groceries/regulars/set` | `{"plan", "ids": [...]}`: exactly these regular items on the list |
+| `GET /api/regulars`, `POST /api/regulars/save`, `…/delete` | regular items: `{"id"?, "ingredient_id" \| "text_fi"/"text_en", "amount", "unit", "every": "week" \| "2weeks" \| "month" \| "ask"}` |
 
 The Settings page has no password, like the rest of the app, and holds the secret calendar address:
 another reason never to open the port to the internet.
@@ -134,6 +152,7 @@ app/
   store.py         recipes and ingredients: checking and saving
   settings.py      settings, family members, holiday periods; weekday or weekend for each day
   planner.py       the weekly menu: who eats, cooking sessions and leftovers, the rules, suggesting
+  groceries.py     the grocery list: adding amounts up, units, regular and own items, ticks
   holidays.py      Finnish public holidays for any year
   ical.py          calendars from iCal addresses (copied from sahkovahti)
   vocab.py         fixed choices (categories, sections, units…) in both languages
@@ -147,6 +166,7 @@ app/
     ingredients/   ingredient dictionary
     settings/      settings and the coming days' preview
     plan/          the weekly menu
+    groceries/     the grocery list
     sw.js          offline copies, installable app
 tests/             python3 -m unittest discover -s tests
 ```

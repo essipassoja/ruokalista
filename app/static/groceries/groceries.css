@@ -1,0 +1,60 @@
+/* ---------- grocery list ---------- */
+.groceries-page .wrap { max-width: 760px; }
+.period { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.period-mid { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.period h2 { font-size: 20px; }
+a.badge { text-decoration: none; color: var(--accent-strong); }
+
+.addbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; margin-bottom: 10px; }
+.addbar .amount, .regs .amount { width: 86px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
+.toolbar .spacer { flex: 1; }
+.toolbar button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.progress { font-weight: 600; color: var(--text-2); font-size: 14.5px; }
+.note { background: color-mix(in srgb, var(--fresh) 12%, var(--surface)); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; font-size: 14px; }
+.offer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+.glist h2 { font-size: 19px; }
+.glist.extra { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.badge.alldone { color: var(--good); font-weight: 650; }
+.sect { margin-top: 8px; }
+.sect h3 { font-size: 13.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); padding: 8px 0 4px;
+  border-bottom: 1px solid var(--border); }
+.sect.done h3 { color: var(--good); }
+.lines { list-style: none; margin: 0; padding: 0; }
+.line { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--border); }
+.line:last-child { border-bottom: 0; }
+.tickbox { flex: 1; min-width: 0; display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 10px; align-items: center;
+  text-align: left; border: 0; background: transparent; padding: 10px 2px; min-height: 52px; border-radius: 8px; }
+.tickbox:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.tickbox .box { width: 26px; height: 26px; border: 2px solid var(--border); border-radius: 7px; display: grid; place-items: center;
+  font-weight: 800; color: #fff; }
+.tickbox .lname { min-width: 0; display: grid; gap: 1px; font-weight: 600; font-size: 16.5px; }
+.tickbox .from { font-weight: 400; color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tickbox .was { font-weight: 600; color: var(--fresh); font-size: 12.5px; }
+.tickbox .amt { font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tickbox .reg { color: var(--muted); font-weight: 400; }
+.line.ticked .box { background: var(--accent); border-color: var(--accent); }
+.line.ticked .lname .main, .line.ticked .amt { text-decoration: line-through; color: var(--muted); }
+.pantry summary { cursor: pointer; padding: 2px 0; }
+
+/* arranging sections */
+.arrange { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 4px; }
+.arrange li { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.arrange li.here { font-weight: 650; }
+.arrange li:not(.here) { color: var(--text-2); }
+.arrange li.dragging { box-shadow: 0 6px 20px rgba(0,0,0,.2); border-color: var(--accent); }
+.arrange .handle { cursor: grab; touch-action: none; font-size: 22px; color: var(--muted); padding: 4px 8px; user-select: none; }
+.arrange .sname { flex: 1; }
+.rowbtns { display: flex; }
+.actions { justify-content: flex-end; }
+
+/* regular items */
+dialog.wide { width: min(680px, 96vw); }
+.regs { display: grid; gap: 6px; max-height: 50vh; overflow: auto; }
+.reg-row { display: grid; grid-template-columns: minmax(0, 1fr) 86px 80px 150px auto; gap: 6px; align-items: center; }
+@media (max-width: 560px) {
+  .reg-row { grid-template-columns: 64px 72px minmax(0, 1fr) auto; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  .reg-row .rname { grid-column: 1 / -1; }
+  .reg-row .amount { width: 100%; }
+}
