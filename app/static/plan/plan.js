@@ -389,12 +389,14 @@
           result = withDay ? { id: r.id, day: daySel.value } : r.id;
           dlg.close();
         } },
-          h("span", { class: "pname" }, L.bi(r.name_fi, r.name_en, { hl }), r.favourite ? h("span", { class: "fav" }, " ★") : null),
-          h("span", { class: "badges" },
-            r.perishable ? h("span", { class: "badge fresh" }, "⏳") : null,
-            r.day_type !== "either" ? label(V, "day_types", r.day_type, { inline: true }) : null,
-            r.season !== "any" ? label(V, "seasons", r.season, { inline: true }) : null),
-          warnList(c?.warnings))) : [h("p", { class: "empty" }, L.t("menu_empty"))]));
+          r.cover ? h("img", { class: "pthumb", src: r.cover, alt: "", loading: "lazy" }) : h("span", { class: "pthumb none", "aria-hidden": "true" }, "🍽"),
+          h("span", { class: "pbody" },
+            h("span", { class: "pname" }, L.bi(r.name_fi, r.name_en, { hl }), r.favourite ? h("span", { class: "fav" }, " ★") : null),
+            h("span", { class: "badges" },
+              r.perishable ? h("span", { class: "badge fresh" }, "⏳") : null,
+              r.day_type !== "either" ? label(V, "day_types", r.day_type, { inline: true }) : null,
+              r.season !== "any" ? label(V, "seasons", r.season, { inline: true }) : null),
+            warnList(c?.warnings)))) : [h("p", { class: "empty" }, L.t("menu_empty"))]));
       }
       search.oninput = draw;
       onlyFit.onchange = draw;

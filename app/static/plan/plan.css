@@ -20,7 +20,7 @@
 .people .actions { justify-content: flex-end; }
 .note { background: color-mix(in srgb, var(--fresh) 12%, var(--surface)); border-radius: 10px; padding: 10px 12px; margin: 0; font-size: 14px; }
 .prow { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; align-items: center; margin: 8px 0; }
-.pname { font-weight: 600; overflow-wrap: anywhere; }
+.prow .pname { font-weight: 600; overflow-wrap: anywhere; }
 .ticks { display: flex; flex-wrap: wrap; gap: 6px; }
 .tick { min-width: 66px; min-height: 44px; justify-content: center; padding: 4px 8px; font-weight: 600; color: var(--muted); }
 .tick.we { border-style: dashed; }
@@ -68,7 +68,7 @@
 
 .sess { display: flex; gap: 6px; align-items: flex-start; min-width: 0; }
 .sess .sname { flex: 1; min-width: 0; display: grid; gap: 4px; }
-.sess .sname > a { color: var(--text); text-decoration: none; font-weight: 600; }
+.sess .sname > a { color: var(--text); text-decoration: none; font-weight: 600; overflow-wrap: break-word; }
 .sess .sname > a:hover { text-decoration: underline; }
 .sess.left .sname { display: block; color: var(--text-2); font-size: 14.5px; }
 .sess.left .sname a { color: var(--text-2); }
@@ -85,11 +85,15 @@ select.small { font-size: 14px; padding: 5px 8px; }
 /* recipe picker */
 dialog.picker { width: min(640px, 96vw); }
 dialog.picker form { max-height: calc(90vh - 40px); grid-template-rows: auto auto auto auto minmax(0, 1fr) auto; }
-.picks { overflow: auto; display: grid; gap: 6px; align-content: start; min-height: 120px; }
-.pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; text-align: left; align-items: start; min-height: 0; padding: 8px 10px; }
-.pick .pname { font-weight: 600; }
+.picks { overflow: auto; display: flex; flex-direction: column; gap: 6px; min-height: 120px; }
+.pick { display: flex; gap: 10px; align-items: center; text-align: left; min-height: 56px; padding: 6px 10px; width: 100%; flex: none; }
+.pick .pthumb { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; flex: none; background: var(--accent-soft); }
+.pick .pthumb.none { display: grid; place-items: center; font-size: 22px; }
+.pick .pbody { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.pick .pname { font-weight: 600; overflow-wrap: break-word; }
+.pick .pname .bi { display: inline; }
 .pick .fav { color: var(--fav); }
-.pick .warns { grid-column: 1 / -1; }
+.pick .badges:empty { display: none; }
 .covers { display: grid; gap: 6px; margin-top: 6px; }
 .covers small { color: var(--muted); }
 .sbtns button[aria-pressed="false"] { opacity: .35; filter: grayscale(1); }
@@ -104,3 +108,12 @@ dialog.picker form { max-height: calc(90vh - 40px); grid-template-rows: auto aut
 .reminders li.due strong { color: var(--fresh); }
 .badge.hol { color: var(--fav); border-color: color-mix(in srgb, var(--fav) 45%, transparent); }
 .sthumb { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; flex: none; }
+
+/* phones: the meal name above, the recipe full width, its buttons on a row of their own */
+@media (max-width: 560px) {
+  .day { padding: 12px 12px; }
+  .slot { grid-template-columns: 1fr; gap: 6px; }
+  .slot .meal { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+  .sess.cook { flex-wrap: wrap; }
+  .sess.cook .sbtns { flex-basis: 100%; justify-content: flex-end; margin-top: -4px; }
+}
