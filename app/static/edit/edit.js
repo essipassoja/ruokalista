@@ -1,16 +1,92 @@
 // Recipe editor: Finnish and English side by side, ingredient lines picked from the dictionary
 // with a search in both languages (new ingredients can be added on the spot), headings, steps.
+// In the order a recipe is written: what it is, ingredients, steps, then what the weekly menu needs
+// (the main ingredient guessed from the ingredients). Everything typed is kept as a draft on this
+// device, so going to another page (or the phone closing the app) loses nothing.
 (function () {
   const m = location.pathname.match(/^\/recipes\/(\d+)\/edit$/);
   const recipeId = m ? Number(m[1]) : null;
+  const DRAFT = "ruokalista.recipeDraft." + (recipeId || "new");
+  const DRAFT_DAYS = 14;
   let V, ING = new Map();          // ingredient id -> ingredient
   let HOL = [];                    // holidays with their own food
   let rec = { category: "food", dish: "complete", day_type: "either", season: "any", main_ingredient: "" };
   let items = [], steps = [];      // the lines being edited
-  let dirty = false;
+  let dirty = false, ready = false, draftTimer = null;
+  let mainByHand = false;          // the main ingredient was chosen, not guessed
 
-  const touch = () => { dirty = true; };
+  const touch = () => {
+    dirty = true;
+    if (!ready) return;
+    autoMain();
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(keepDraft, 400);
+  };
   const val = (id) => $(id).value;
+
+  // ---------------- draft: kept on this device until saved or discarded ----------------
+  const TEXT_FIELDS = ["name_fi", "name_en", "desc_fi", "desc_en", "source_url", "notes", "portions", "keeps_days",
+    "prep_min", "cook_min", "cook_ahead", "order_days", "order_fi", "order_en"];
+  const CHECKS = ["reheats", "not_for_kids", "special", "favourite"];
+  function keepDraft() {
+    const fields = {};
+    for (const k of TEXT_FIELDS) fields[k] = val(k);
+    for (const k of CHECKS) fields[k] = $(k).checked;
+    try {
+      localStorage.setItem(DRAFT, JSON.stringify({ t: Date.now(), updated: rec.updated || null, mainByHand,
+        rec: { ...rec, ...fields }, items, steps }));
+    } catch { /* storage full or off: the page still works */ }
+  }
+  function takeDraft() {
+    try {
+      const d = JSON.parse(localStorage.getItem(DRAFT) || "null");
+      // too old, or the recipe was saved elsewhere since: not used
+      if (!d || Date.now() - d.t > DRAFT_DAYS * 864e5 || (recipeId && d.updated !== (rec.updated || null))) return null;
+      return d;
+    } catch { return null; }
+  }
+  const dropDraft = () => { clearTimeout(draftTimer); localStorage.removeItem(DRAFT); };
+
+  // ---------------- main ingredient: guessed from the ingredients until chosen by hand ----------------
+  // the first meat or fish line decides; checked in this order, so "jauheliha" is minced, not beef
+  const MAIN_RULES = [
+    ["game", /hirv|poro|peura|riista|villisi|moose|reindeer|venison|\belk\b|wild boar/],
+    ["minced", /jauhelih|minced|ground (beef|meat|pork)/],
+    ["sausage", /makkar|nakki|sausage|chorizo|frankfurter|wiener/],
+    ["seafood", /katkarap|simpuk|rapu|ayriai|mustekal|kalmari|shrimp|prawn|mussel|crab|squid|lobster/],
+    ["chicken", /kana|broiler|kalkkun|chicken|turkey/],
+    ["beef", /nauta|naudan|harka|vasikk|beef|veal|steak/],
+    ["pork", /sika|sian|porsa|possu|kassler|pekoni|kinkku|pork|bacon|ham\b/],
+    ["fish", /kala|lohi|turska|silak|muikku|tonnik|seiti|kirjolohi|salmon|fish|\bcod\b|tuna|herring|trout/],
+  ];
+  const MEATY = new Set(["meat", "fish", "deli", "frozen", "canned"]);
+  function guessMain() {
+    const lines = items.filter((r) => !r.heading && ING.get(r.ingredient_id));
+    for (const r of lines) {
+      const g = ING.get(r.ingredient_id);
+      if (!MEATY.has(g.section)) continue;
+      const name = fold(`${g.name_fi} ${g.name_en}`);
+      const hit = MAIN_RULES.find(([, re]) => re.test(name));
+      if (hit) return hit[0];
+    }
+    if (lines.length >= 3 && !lines.some((r) => ["meat", "fish"].includes(ING.get(r.ingredient_id).section))) return "vegetarian";
+    return "";
+  }
+  function autoMain() {
+    if (mainByHand || rec.category !== "food") return;
+    const g = guessMain();
+    if (g !== rec.main_ingredient) { rec.main_ingredient = g; drawMain(); }
+  }
+  function drawMain() {
+    $("main_ingredient").replaceChildren(...V.main_ingredients.filter((x) => x.key).map((x) => {
+      const on = rec.main_ingredient === x.key;
+      return h("button", { type: "button", class: "who" + (on ? " on" : ""), role: "radio", "aria-checked": String(on),
+        onclick: () => { rec.main_ingredient = on ? "" : x.key; mainByHand = true; touch(); drawMain(); } },
+      L.text(x.fi, x.en));
+    }));
+    const guessed = !mainByHand && rec.main_ingredient;
+    $("mainHint").replaceChildren(L.t(guessed ? "main_guessed" : rec.main_ingredient ? "main_hint" : "main_pick"));
+  }
 
   // ---------------- choice buttons (category, day type, season) ----------------
   function seg(id, list, key) {
@@ -94,7 +170,7 @@
       onPicked?.(g);
     }
     input.addEventListener("focus", () => { input.select(); });
-    input.addEventListener("input", () => { row.ingredient_id = null; touch(); show(); });
+    input.addEventListener("input", () => { row.ingredient_id = null; row.search = input.value; touch(); show(); });
     input.addEventListener("keydown", (e) => {
       if (e.key === "ArrowDown") { e.preventDefault(); if (list.hidden) show(); else { at = Math.min(at + 1, options.length - 1); mark(); } }
       else if (e.key === "ArrowUp") { e.preventDefault(); at = Math.max(at - 1, 0); mark(); }
@@ -172,11 +248,9 @@
     $("order_days").value = rec.order_days ?? "";
     $("order_fi").value = rec.order_fi || "";
     $("order_en").value = rec.order_en || "";
-    mainSelect();
-  }
-  function mainSelect() {
-    $("main_ingredient").replaceChildren(...V.main_ingredients.map((x) =>
-      h("option", { value: x.key, selected: x.key === (rec.main_ingredient || "") }, both(x))));
+    // folded sections open when they have something in them
+    $("holidayPanel").open = Object.keys(rec.holidays || {}).length > 0 || rec.cook_ahead > 0 || !!rec.order_days || !!rec.order_fi || !!rec.order_en;
+    $("morePanel").open = ["desc_fi", "desc_en", "source_url", "notes"].some((k) => (rec[k] || "").trim());
   }
 
   function collect() {
@@ -184,7 +258,7 @@
     const lines = [];
     for (const [i, r] of items.entries()) {
       if (r.heading) { lines.push({ heading: true, note_fi: r.note_fi || "", note_en: r.note_en || "" }); continue; }
-      const empty = !r.ingredient_id && !num(r.amount) && !(r.note_fi || "").trim() && !(r.note_en || "").trim();
+      const empty = !r.ingredient_id && !num(r.amount) && !(r.note_fi || "").trim() && !(r.note_en || "").trim() && !(r.search || "").trim();
       if (empty) continue;
       if (!r.ingredient_id) throw new Error(L.main === "fi" ? `Rivi ${i + 1}: valitse ainesosa listasta / Line ${i + 1}: choose an ingredient from the list`
         : `Line ${i + 1}: choose an ingredient from the list / Rivi ${i + 1}: valitse ainesosa listasta`);
@@ -194,7 +268,7 @@
       id: recipeId,
       name_fi: val("name_fi"), name_en: val("name_en"), desc_fi: val("desc_fi"), desc_en: val("desc_en"),
       category: rec.category, dish: rec.dish || "complete", day_type: rec.day_type, season: rec.season,
-      main_ingredient: $("main_ingredient").value,
+      main_ingredient: rec.main_ingredient || "",
       portions: num(val("portions")), keeps_days: num(val("keeps_days")) ?? 0,
       reheats: $("reheats").checked, not_for_kids: $("not_for_kids").checked, special: $("special").checked, favourite: $("favourite").checked,
       prep_min: num(val("prep_min")), cook_min: num(val("cook_min")),
@@ -221,6 +295,7 @@
     try {
       const saved = await api.post("/api/recipes/save", body);
       dirty = false;
+      dropDraft();
       location.href = `/recipes/${saved.id}`;
     } catch (ex) { showError(ex.message); }
     finally { $("save").disabled = false; }
@@ -228,7 +303,7 @@
 
   function redrawAll() {
     $("title").replaceChildren(L.t(recipeId ? "edit_recipe" : "new_recipe"));
-    segs(); mainSelect(); drawItems(); drawSteps();
+    segs(); drawMain(); drawItems(); drawSteps();
   }
 
   async function load() {
@@ -244,14 +319,25 @@
         steps = r.steps.map((s) => ({ ...s }));
         $("delete").hidden = false;
         $("cancel").href = `/recipes/${recipeId}`;
+        mainByHand = !!r.main_ingredient;
       } else {
         items = [{ unit: "" }, { unit: "" }, { unit: "" }];
         steps = [{}];
       }
     } catch (ex) { showError(ex.message); return; }
+    const d = takeDraft();
+    if (d) {
+      rec = d.rec;
+      items = d.items;
+      steps = d.steps.length ? d.steps : [{}];
+      mainByHand = !!d.mainByHand;
+      dirty = true;
+      $("draftNote").hidden = false;
+    }
     fill();
     redrawAll();
-    if (!recipeId) $("name_fi").focus();
+    ready = true;
+    if (!recipeId && !d) $("name_fi").focus();
   }
 
   // ---------------- import from a web address ----------------
@@ -284,10 +370,19 @@
     $("addStep").onclick = () => { steps.push({}); touch(); drawSteps(); $("steps").lastChild?.querySelector("textarea")?.focus(); };
     $("delete").onclick = async () => {
       if (!confirm(L.both("delete_recipe_q"))) return;
-      try { await api.post("/api/recipes/delete", { id: recipeId }); dirty = false; location.href = "/recipes"; }
+      try { await api.post("/api/recipes/delete", { id: recipeId }); dirty = false; dropDraft(); location.href = "/recipes"; }
       catch (ex) { showError(ex.message); }
     };
-    window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+    // cancel and "discard changes" throw the draft away; leaving any other way keeps it
+    $("cancel").addEventListener("click", (e) => {
+      if (dirty && !confirm(L.both("unsaved"))) { e.preventDefault(); return; }
+      dirty = false;
+      dropDraft();
+    });
+    $("draftDiscard").onclick = () => { dropDraft(); dirty = false; location.reload(); };
+    // the phone may close the app in the background without any warning: keep what's there now
+    document.addEventListener("visibilitychange", () => { if (document.hidden && dirty && ready) keepDraft(); });
+    window.addEventListener("pagehide", () => { if (dirty && ready) keepDraft(); });
     L.onChange(() => { if (V) redrawAll(); });
     load();
   });

@@ -35,32 +35,56 @@
     <small class="muted" data-t="import_hint"></small>
   </div>
 
+  <div class="draft-note" id="draftNote" hidden>
+    <span data-t="draft_restored"></span>
+    <button type="button" class="small" id="draftDiscard"><span data-t="draft_discard" data-inline></span></button>
+  </div>
+
   <form id="form" novalidate autocomplete="off">
+    <!-- 1. what it is -->
     <fieldset class="panel">
       <legend data-t="basics"></legend>
       <div class="two">
         <label class="field"><span data-t="name_fi"></span><input type="text" id="name_fi" lang="fi" maxlength="120"></label>
         <label class="field"><span data-t="name_en"></span><input type="text" id="name_en" lang="en" maxlength="120"></label>
-        <label class="field"><span data-t="desc_fi"></span>
-          <textarea id="desc_fi" lang="fi" rows="2" maxlength="4000"></textarea></label>
-        <label class="field"><span data-t="desc_en"></span>
-          <textarea id="desc_en" lang="en" rows="2" maxlength="4000"></textarea></label>
       </div>
       <div class="field"><span data-t="category"></span><div class="control seg" id="category" role="radiogroup"></div></div>
-      <div class="two">
+      <div class="field" data-for="food"><span data-t="dish"></span><div class="control seg" id="dish" role="radiogroup"></div>
+        <small data-t="dish_hint"></small></div>
+      <div class="three">
         <label class="field"><span data-t="portions"></span>
           <input type="text" id="portions" inputmode="decimal" value="4"><small data-t="portions_hint"></small></label>
+        <label class="field"><span data-t="prep_min"></span><input type="number" id="prep_min" min="0" step="1" inputmode="numeric"></label>
+        <label class="field"><span data-t="cook_min"></span><input type="number" id="cook_min" min="0" step="1" inputmode="numeric"></label>
       </div>
     </fieldset>
 
+    <!-- 2. what goes in -->
+    <fieldset class="panel">
+      <legend data-t="ingredients"></legend>
+      <div id="items" class="irows"></div>
+      <div class="row">
+        <button type="button" id="addItem">+ <span data-t="add_ingredient" data-inline></span></button>
+        <button type="button" id="addHeading">+ <span data-t="add_heading" data-inline></span></button>
+      </div>
+    </fieldset>
+
+    <!-- 3. how it's made -->
+    <fieldset class="panel">
+      <legend data-t="steps"></legend>
+      <ol id="steps" class="srows"></ol>
+      <button type="button" id="addStep">+ <span data-t="add_step" data-inline></span></button>
+    </fieldset>
+
+    <!-- 4. for the weekly menu: the main ingredient is guessed from the ingredients above -->
     <fieldset class="panel" id="planPanel">
       <legend data-t="planning"></legend>
-      <div class="field" data-for="food"><span data-t="dish"></span><div class="control seg" id="dish" role="radiogroup"></div>
-        <small data-t="dish_hint"></small></div>
+      <div class="field" data-for="food"><span data-t="main_ingredient"></span>
+        <div class="control whos" id="main_ingredient" role="radiogroup"></div>
+        <small id="mainHint"></small></div>
       <div class="field" data-for="food"><span data-t="day_type"></span><div class="control seg" id="day_type" role="radiogroup"></div></div>
       <div class="field" data-for="food breakfast"><span data-t="season"></span><div class="control seg" id="season" role="radiogroup"></div></div>
       <div class="two">
-        <label class="field" data-for="food"><span data-t="main_ingredient"></span><select id="main_ingredient"></select></label>
         <label class="field" data-for="food breakfast"><span data-t="keeps_days"></span>
           <input type="number" id="keeps_days" min="0" max="30" step="1" inputmode="numeric" value="2"><small data-t="keeps_hint"></small></label>
       </div>
@@ -72,8 +96,9 @@
         <span><span data-t="special"></span><small data-t="special_hint"></small></span></label>
     </fieldset>
 
-    <fieldset class="panel" id="holidayPanel">
-      <legend data-t="holiday_food"></legend>
+    <!-- 5. now and then needed: folded away -->
+    <details class="panel fold" id="holidayPanel">
+      <summary data-t="holiday_food"></summary>
       <p class="hint" data-t="holiday_food_hint"></p>
       <div id="holidays" class="hol-list"></div>
       <div class="two">
@@ -84,33 +109,20 @@
         <label class="field"><span data-t="order_fi"></span><input type="text" id="order_fi" lang="fi" maxlength="300"></label>
         <label class="field"><span data-t="order_en"></span><input type="text" id="order_en" lang="en" maxlength="300"></label>
       </div>
-    </fieldset>
+    </details>
 
-    <fieldset class="panel">
-      <legend data-t="ingredients"></legend>
-      <div id="items" class="irows"></div>
-      <div class="row">
-        <button type="button" id="addItem">+ <span data-t="add_ingredient" data-inline></span></button>
-        <button type="button" id="addHeading">+ <span data-t="add_heading" data-inline></span></button>
-      </div>
-    </fieldset>
-
-    <fieldset class="panel">
-      <legend data-t="steps"></legend>
-      <ol id="steps" class="srows"></ol>
-      <button type="button" id="addStep">+ <span data-t="add_step" data-inline></span></button>
-    </fieldset>
-
-    <fieldset class="panel">
-      <legend data-t="more"></legend>
+    <details class="panel fold" id="morePanel">
+      <summary data-t="more"></summary>
       <div class="two">
-        <label class="field"><span data-t="prep_min"></span><input type="number" id="prep_min" min="0" step="1" inputmode="numeric"></label>
-        <label class="field"><span data-t="cook_min"></span><input type="number" id="cook_min" min="0" step="1" inputmode="numeric"></label>
+        <label class="field"><span data-t="desc_fi"></span>
+          <textarea id="desc_fi" lang="fi" rows="2" maxlength="4000"></textarea></label>
+        <label class="field"><span data-t="desc_en"></span>
+          <textarea id="desc_en" lang="en" rows="2" maxlength="4000"></textarea></label>
       </div>
       <label class="field"><span data-t="source_url"></span><input type="url" id="source_url" maxlength="500" placeholder="https://"></label>
       <label class="field"><span data-t="notes"></span><textarea id="notes" rows="3" maxlength="4000"></textarea></label>
-      <label class="check"><input type="checkbox" id="favourite"><span data-t="favourite"></span></label>
-    </fieldset>
+    </details>
+    <label class="check fav"><input type="checkbox" id="favourite"><span data-t="favourite"></span></label>
 
     <p class="error" id="error" role="alert" hidden></p>
     <div class="savebar">

@@ -5,6 +5,28 @@
 #form .two > * { min-width: 0; }
 #form .field > textarea, #form .field > input, #form .field > select { width: 100%; }
 #form .seg { display: flex; width: fit-content; max-width: 100%; }
+/* portions | prep | cooking; on a phone portions on its own row, the times side by side */
+#form .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+#form .three > * { min-width: 0; }
+@media (max-width: 560px) {
+  #form .three { grid-template-columns: 1fr 1fr; }
+  #form .three > :first-child { grid-column: 1 / -1; }
+}
+#form .whos { margin-top: 6px; }
+
+/* sections only sometimes needed, folded away until opened */
+#form details.fold { margin: 0 0 16px; }
+#form details.fold[open] { display: grid; gap: 14px; }
+#form details.fold > summary { font-weight: 650; font-size: 17px; cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; }
+#form details.fold > summary::-webkit-details-marker { display: none; }
+#form details.fold > summary::before { content: "▸"; color: var(--text-2); transition: transform .15s; }
+#form details.fold[open] > summary::before { transform: rotate(90deg); }
+#form details.fold > summary small { font-weight: 400; color: var(--text-2); font-size: 14px; }
+#form .fav { margin: 4px 0 8px; }
+
+.draft-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 14px; padding: 8px 12px; font-size: 14px;
+  border-radius: 10px; background: var(--accent-soft); color: var(--accent-strong); }
+.draft-note button { margin-left: auto; }
 
 /* ingredient lines: name | amount + unit | notes | buttons; stacked on a phone */
 .irows { display: grid; gap: 10px; }
