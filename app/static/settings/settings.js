@@ -36,11 +36,12 @@
       const info = h("p", { class: "minfo" }, ok
         ? L.bi(`${age} v · ${g.fi} · annos ${L.num(m.weight ?? defWeight)}`, `${age} yrs · ${g.en} · portion ${L.num(m.weight ?? defWeight)}`, { inline: true })
         : "");
-      const lunch = h("div", { class: "days7", role: "group", "aria-label": L.both("lunch_at_home") },
+      const week = (key, label) => h("div", { class: "days7", role: "group", "aria-label": L.both(label) },
         WD.fi.map((_, d) => {
-          const on = m.lunch_days[d] === "1";
+          const days = m[key] || "1111111";
+          const on = days[d] === "1";
           return h("button", { type: "button", class: "day" + (on ? " on" : ""), "aria-pressed": String(on),
-            onclick: () => { m.lunch_days = m.lunch_days.slice(0, d) + (on ? "0" : "1") + m.lunch_days.slice(d + 1); touch(); drawMembers(); } },
+            onclick: () => { m[key] = days.slice(0, d) + (on ? "0" : "1") + days.slice(d + 1); touch(); drawMembers(); } },
           L.bi(WD.fi[d], WD.en[d]));
         }));
       return h("div", { class: "member" },
@@ -56,7 +57,8 @@
           h("button", { type: "button", class: "icon ghost danger", "aria-label": L.both("remove"), title: L.both("remove"),
             onclick: () => { if (!m.name || confirm(L.both("remove_member_q"))) { members.splice(i, 1); touch(); drawMembers(); } } }, "✕")),
         info,
-        h("div", { class: "field" }, L.t("lunch_at_home"), lunch));
+        h("div", { class: "field" }, L.t("lunch_at_home"), week("lunch_days", "lunch_at_home")),
+        h("div", { class: "field" }, L.t("dinner_at_home"), week("dinner_days", "dinner_at_home")));
     }));
   }
 

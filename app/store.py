@@ -156,7 +156,7 @@ class Store:
     def recipes(self) -> list[dict]:
         rows = self.db.query(
             "SELECT r.id, r.name_fi, r.name_en, r.category, r.day_type, r.season, r.portions, r.not_for_kids, "
-            "r.main_ingredient, r.prep_min, r.cook_min, r.favourite, r.updated, r.keeps_days, r.reheats, "
+            "r.main_ingredient, r.prep_min, r.cook_min, r.favourite, r.updated, r.keeps_days, r.reheats, r.special, "
             "r.cook_ahead, r.order_days, r.order_fi, r.order_en, "
             "(SELECT group_concat(h.holiday || ':' || h.mode) FROM recipe_holidays h WHERE h.recipe_id=r.id) AS holidays, "
             # what we've cooked: from confirmed weeks, up to today
@@ -169,7 +169,7 @@ class Store:
             "  JOIN ingredients g ON g.id=i.ingredient_id WHERE i.recipe_id=r.id) AS ingredient_names "
             "FROM recipes r ORDER BY CASE WHEN r.name_fi='' THEN r.name_en ELSE r.name_fi END COLLATE NOCASE")
         for r in rows:
-            for k in ("not_for_kids", "favourite", "perishable", "reheats"):
+            for k in ("not_for_kids", "favourite", "perishable", "reheats", "special"):
                 r[k] = bool(r[k])
             # for searching recipes by what's in them ("lohi" finds the salmon soup)
             r["ingredient_names"] = [n for n in (r["ingredient_names"] or "").split("|") if n]
@@ -182,7 +182,7 @@ class Store:
         if not rows:
             raise ValueError("Reseptiä ei löydy / Recipe not found")
         r = rows[0]
-        for k in ("reheats", "not_for_kids", "favourite"):
+        for k in ("reheats", "not_for_kids", "favourite", "special"):
             r[k] = bool(r[k])
         r["items"] = self.db.query(
             "SELECT i.ingredient_id, i.amount, i.unit, i.note_fi, i.note_en, g.name_fi, g.name_en, "
@@ -223,6 +223,7 @@ class Store:
             "prep_min": _number(d, "prep_min", 0, 10000, optional=True, whole=True),
             "cook_min": _number(d, "cook_min", 0, 10000, optional=True, whole=True),
             "favourite": _bool(d, "favourite"),
+            "special": _bool(d, "special"),
             "notes": _text(d, "notes", MAX_TEXT),
             "source_url": _text(d, "source_url", 500),
             "cook_ahead": _number(d, "cook_ahead", 0, 14, whole=True) if d.get("cook_ahead") not in (None, "") else 0,

@@ -44,6 +44,7 @@ Same as [sahkovahti](https://github.com/essipassoja/sahkovahti):
 | Keeps for (days) | how long leftovers can be eaten |
 | Reheats well | can it be lunch the next day (lunch is always leftovers, see 5) |
 | Not for kids | strong spices etc.; the toddler gets Piltti baby food instead (see 5) |
+| Special food (food only) | made from something we don't always have (moose, reindeer…): never suggested on its own, chosen in step 2 of planning (see 6) |
 | Main ingredient | chicken / beef / pork / fish / vegetarian / …, used to vary the week |
 | Holiday | optional: one or more holidays it belongs to (Joulu / Christmas, Pääsiäinen / Easter, …), and **always** or **sometimes** for each, see 6 |
 | Prep + cooking time, favourite, notes, source URL | |
@@ -152,20 +153,34 @@ like family members.
 
 ## 6. Weekly planner
 
-### Starting a plan: who is home this week
-Planning starts with one short question before any suggestion:
-**"Which days are you home for lunch? / Minä päivinä olet kotona lounaalla?"**
+### Starting a plan: three steps
+A new week is planned in three steps, shown as **1 Who eats · 2 Special food · 3 Menu** at the top.
 
-- A row of the period's days for each family member, with tick boxes. They are already ticked from the usual
-  lunch days in settings, so a normal week is one tap on **Next**.
-- My row comes first, since it changes most from week to week (office days). The others are folded under
-  "Others / Muut" unless their week differs from usual.
-- Weekend days and holidays are ticked for everyone.
-- Optional on the same screen: **away for dinner** (someone eats elsewhere that evening) and **guests**, so the amounts
-  are right from the start.
+**1. Who eats which meals? / Kuka syö mitäkin ateriaa?**
+- A matrix: the period's days down the side, **lunch** and **dinner** across, and in each cell a button per family
+  member, on when they eat that meal. A meal outside the period (the first Saturday's lunch, the last Saturday's
+  dinner) shows –.
+- It is filled in from each member's **usual lunch days and usual dinner days** in settings (Mon–Sun), so a normal
+  week is one tap on **Next**. Weekend days and holidays count everyone in.
+- Tap a name to change that meal this week (office days, a hobby evening, a night away).
+- **Guests** on the same screen, folded, so the amounts are right from the start.
 - Later, if Google Calendar is set up: events with a chosen word (e.g. *toimisto*, *office*) untick that day by themselves.
-- The answers are saved with the plan. Changing them later updates which lunches need leftovers, the amounts and the
-  grocery list.
+- The answers are saved with the plan and can be changed later from **Who eats** in the planner. Changing them
+  updates which lunches need leftovers, the amounts and the grocery list.
+
+**2. Any special food this week? / Onko tällä viikolla erikoisruokia?**
+- Special food is food from something we don't always have, like **moose** or **reindeer** meat. A recipe is marked
+  *special food* in its editor; the recipe list can filter by it.
+- The planner never suggests special food on its own (not when suggesting the week, not when swapping). Here
+  the special recipes are listed with tick boxes; each ticked one gets **a chosen dinner** or **any dinner**.
+- "Any dinner" puts it where it breaks the fewest rules, on a free dinner before one with a suggestion, and on a
+  weekend day if it takes over an hour.
+- A chosen special dish is locked, and its leftovers take the next day's lunch like any dinner.
+- Special food can also be added to a week that is already planned (**Special food** in the planner): it takes
+  its dinner from a suggestion there, but never from a dish chosen by hand or locked.
+
+**3. The menu**: the week is suggested around the special food (see the rules below), and then every meal can be
+changed (see "Editing the suggestion").
 
 ### Rules it never breaks
 1. Only recipes for the current **summer / winter mode** (or *Any*). The mode is a switch changed by hand (the start of
@@ -173,7 +188,7 @@ Planning starts with one short question before any suggestion:
 2. Weekday-type recipes on weekday days, weekend-type recipes on weekend days, *Either* anywhere.
 3. A perishable session is cooked **at most N days after the shopping trip** its ingredients come from
    (setting, default 2: with a Saturday shop that is Sat, Sun, Mon).
-4. Baked goods, drinks, preserving and breakfasts are never picked automatically (holiday baking, drinks and breakfasts are
+4. Baked goods, drinks, preserving, breakfasts and special food are never picked automatically (holiday baking, drinks and breakfasts are
    the exceptions, see below).
 5. A recipe with a holiday label is only suggested during that holiday (it can still be added by hand at any time).
 
@@ -233,7 +248,8 @@ on a Sunday.
   (*riisipiirakka*) as its own recipe.
 
 ### Editing the suggestion
-- Swap one session for a new suggestion, or choose a recipe ourselves (search, filtered to what fits)
+- Every meal can be changed: ⇄ **Change the dish** opens the recipe list for that meal (search, filtered to what
+  fits), ⟳ swaps it for a new suggestion, and a lunch of leftovers can get a dish of its own instead
 - **Lock** sessions we like and suggest the rest again
 - Move a session to another day; change which slots it covers (one or more days of leftovers)
 - Change a day's type

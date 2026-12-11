@@ -159,6 +159,7 @@
       R.main_ingredient ? h("span", { class: "badge" }, label(V, "main_ingredients", R.main_ingredient, { inline: true })) : null,
       R.perishable ? h("span", { class: "badge fresh" }, "⏳ ", L.t("perishable", { inline: true })) : null,
       R.not_for_kids ? h("span", { class: "badge kids" }, L.t("not_for_kids", { inline: true })) : null,
+      R.special ? h("span", { class: "badge special" }, "✦ ", L.t("special", { inline: true })) : null,
       time("prep", R.prep_min), time("cooking_time", R.cook_min),
       meal ? h("span", { class: "badge" }, L.bi(`Säilyy ${R.keeps_days} pv`, `Keeps ${R.keeps_days} days`, { inline: true })) : null,
       meal && R.reheats ? h("span", { class: "badge" }, "↻ ", L.t("reheats", { inline: true })) : null,

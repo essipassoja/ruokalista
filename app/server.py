@@ -160,6 +160,9 @@ class App:
     def plan_people(self, _q, body):
         return self.planner.set_people(body)
 
+    def plan_specials(self, _q, body):
+        return self.planner.add_specials(body)
+
     def plan_status(self, _q, body):
         return self.planner.set_status(body)
 
@@ -229,7 +232,7 @@ class App:
         "/api/recipes/save": "save_recipe", "/api/recipes/delete": "delete_recipe",
         "/api/recipes/favourite": "favourite", "/api/recipes/import": "import_recipe", "/api/settings/save": "save_settings",
         "/api/plan/create": "plan_create", "/api/plan/delete": "plan_delete", "/api/plan/suggest": "plan_suggest",
-        "/api/plan/people": "plan_people", "/api/plan/status": "plan_status", "/api/plan/day": "plan_day",
+        "/api/plan/people": "plan_people", "/api/plan/specials": "plan_specials", "/api/plan/status": "plan_status", "/api/plan/day": "plan_day",
         "/api/plan/session/save": "session_save", "/api/plan/session/delete": "session_delete",
         "/api/plan/session/lock": "session_lock", "/api/plan/session/swap": "session_swap",
         "/api/plan/holiday": "plan_holiday", "/api/photos/cover": "photo_cover", "/api/photos/delete": "photo_delete",

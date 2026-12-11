@@ -1,11 +1,14 @@
-// The weekly planner: first "who's home for lunch", then the suggested week, day by day.
+// The weekly planner: 1. who eats which meals, 2. special food we have this week, 3. the suggested week,
+// day by day, where any meal can be changed.
 // Every change goes to the server, which sends the whole plan back; this page only draws it.
 (function () {
   const WD = { fi: ["su", "ma", "ti", "ke", "to", "pe", "la"], en: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] };
   const EXTRAS = ["baked", "drink", "preserve"];
   let D = null, V = null, R = {};          // the plan view, vocab, recipes by id
-  let people = null, guests = null;        // being edited on the "who's home" panel
-  let editingPeople = false;
+  let people = null, guests = null;        // being edited on the "who eats" panel
+  let specials = null;                     // special food chosen: {recipe id: date or ""}
+  let startStep = 1;                       // a new plan: 1 who eats, 2 special food
+  let editingPeople = false, editingSpecials = false;
 
   // ---------------- small helpers ----------------
   const dd = (iso) => new Date(iso + "T12:00:00");
@@ -40,8 +43,9 @@
       return;
     }
     history.replaceState(null, "", "/plan?start=" + D.start);
-    editingPeople = false;
-    people = guests = null;
+    editingPeople = editingSpecials = false;
+    people = guests = specials = null;
+    startStep = 1;
     render();
   }
 
@@ -59,31 +63,33 @@
     ].filter(Boolean));
   }
 
-  // ---------------- who's home ----------------
+  // ---------------- step 1: who eats which meals ----------------
+  /** A day × meal matrix: each cell has a button per family member, on when they eat that meal.
+   *  It starts from the usual days in settings (D.defaults); people holds this week's answers. */
   function peoplePanel(onDone, doneLabel, secondary) {
-    const lunchDays = D.frame.days.filter((d) => d.meals.includes("lunch"));
-    const dinnerDays = D.frame.days.filter((d) => d.meals.includes("dinner"));
     const usual = D.defaults;
-
-    function grid(days, part, member) {
-      const list = people[part][member.id] ?? (part === "lunch" ? usual.lunch[member.id] || [] : []);
-      return h("div", { class: "ticks" }, days.map((d) => {
-        const on = list.includes(d.date);
-        return h("button", { type: "button", class: "tick" + (on ? " on" : "") + (d.type === "weekend" ? " we" : ""), "aria-pressed": String(on),
-          onclick: () => {
-            const cur = new Set(people[part][member.id] ?? list);
-            if (cur.has(d.date)) cur.delete(d.date); else cur.add(d.date);
-            people[part][member.id] = [...cur].sort();
-            redraw();
-          } }, h("span", { class: "tday" }, dayLabel(d.date)));
-      }));
-    }
-    const differs = (m) => JSON.stringify(people.lunch[m.id] ?? usual.lunch[m.id]) !== JSON.stringify(usual.lunch[m.id] || []);
+    const lunchOf = (m) => people.lunch[m.id] ?? usual.lunch[m.id] ?? [];
+    const awayOf = (m) => people.dinner_away[m.id] ?? [];
+    const eats = (m, day, meal) => meal === "lunch" ? lunchOf(m).includes(day) : !awayOf(m).includes(day);
     const box = h("section", { class: "panel people" });
 
+    function toggle(m, day, meal) {
+      const part = meal === "lunch" ? "lunch" : "dinner_away";
+      const cur = new Set(meal === "lunch" ? lunchOf(m) : awayOf(m));
+      if (cur.has(day)) cur.delete(day); else cur.add(day);
+      people[part][m.id] = [...cur].sort();
+      redraw();
+    }
+    function cell(d, meal) {
+      if (!d.meals.includes(meal)) return h("div", { class: "mcell none" }, "–");
+      return h("div", { class: "mcell" }, D.members.map((m) => {
+        const on = eats(m, d.date, meal);
+        return h("button", { type: "button", class: "who" + (on ? " on" : ""), "aria-pressed": String(on),
+          title: `${m.name} · ${L.tt("meal_" + meal)}`, onclick: () => toggle(m, d.date, meal) }, m.name);
+      }));
+    }
+
     function redraw() {
-      const [first, ...rest] = D.members;
-      const row = (m, part, days) => h("div", { class: "prow" }, h("div", { class: "pname" }, m.name), grid(days, part, m));
       const guestRows = Object.entries(guests).map(([key, g]) => {
         const [day, meal] = key.split(" ");
         const num = (k) => h("input", { type: "number", min: 0, max: 50, step: 1, inputmode: "numeric", value: g[k],
@@ -100,13 +106,10 @@
         h("h2", {}, L.t("who_home")),
         h("p", { class: "hint" }, L.t("who_home_hint")),
         D.members.length ? null : h("p", { class: "note" }, L.t("no_family"), " ", h("a", { href: "/settings" }, L.t("settings", { inline: true }))),
-        first ? row(first, "lunch", lunchDays) : null,
-        rest.length ? h("details", { open: rest.some(differs) }, h("summary", {}, L.t("others", { inline: true })),
-          rest.map((m) => row(m, "lunch", lunchDays))) : null,
-        D.members.length ? h("details", { open: Object.values(people.dinner_away).some((x) => x.length) },
-          h("summary", {}, L.t("away_dinner", { inline: true })),
-          h("p", { class: "hint" }, L.t("away_dinner_hint")),
-          D.members.map((m) => row(m, "dinner_away", dinnerDays))) : null,
+        D.members.length ? h("div", { class: "matrix" },
+          h("div", { class: "mrow mhead" }, h("span", {}), h("span", {}, L.t("meal_lunch")), h("span", {}, L.t("meal_dinner"))),
+          D.frame.days.map((d) => h("div", { class: "mrow" + (d.type === "weekend" ? " we" : "") },
+            h("span", { class: "mday" }, dayLabel(d.date)), cell(d, "lunch"), cell(d, "dinner")))) : null,
         h("details", { open: Object.keys(guests).length > 0 },
           h("summary", {}, L.t("guests", { inline: true })),
           h("p", { class: "hint" }, L.t("guests_hint")),
@@ -123,12 +126,62 @@
     return box;
   }
 
+  // ---------------- step 2: special food ----------------
+  /** Special food recipes (moose, reindeer…) to tick, each for a chosen dinner or any. chosen: {recipe id: date or ""}. */
+  function specialsPanel(chosen, buttons) {
+    const box = h("section", { class: "panel specials" });
+    const dinners = D.frame.days.filter((d) => d.meals.includes("dinner"));
+    const onMenu = new Set((D.plan?.sessions || []).map((s) => s.recipe_id));
+    const list = Object.values(R).filter((r) => r.special && r.category === "food")
+      .sort((a, b) => L.text(a.name_fi, a.name_en).localeCompare(L.text(b.name_fi, b.name_en), L.main));
+    function redraw() {
+      box.replaceChildren(
+        h("h2", {}, L.t("specials_q")),
+        h("p", { class: "hint" }, L.t("specials_hint")),
+        list.length ? h("div", { class: "splist" }, list.map((r) => {
+          const on = r.id in chosen;
+          const there = onMenu.has(r.id);
+          const day = h("select", { class: "small", disabled: !on, onchange: (e) => { chosen[r.id] = e.target.value; } },
+            h("option", { value: "" }, L.tt("any_dinner")),
+            dinners.map((d) => h("option", { value: d.date, selected: chosen[r.id] === d.date }, `${dayLabel(d.date)} · ${L.tt("meal_dinner")}`)));
+          return h("div", { class: "sprow" + (on ? " on" : "") },
+            h("label", { class: "check" },
+              h("input", { type: "checkbox", checked: on, disabled: there, onchange: (e) => {
+                if (e.target.checked) chosen[r.id] = ""; else delete chosen[r.id];
+                redraw();
+              } }),
+              r.cover ? h("img", { class: "sthumb", src: r.cover, alt: "", loading: "lazy" }) : null,
+              h("span", { class: "spname" }, L.bi(r.name_fi, r.name_en),
+                there ? h("span", { class: "badge" }, L.t("on_menu", { inline: true })) : null)),
+            there ? null : day);
+        })) : h("p", { class: "note" }, L.t("no_specials"), " ", h("a", { href: "/recipes" }, L.t("recipes", { inline: true }))),
+        h("div", { class: "row actions" }, buttons));
+    }
+    redraw();
+    return box;
+  }
+  const specialsList = (chosen) => Object.entries(chosen).map(([id, date]) => ({ recipe_id: Number(id), date: date || null }));
+
+  function steps(n) {
+    return h("ol", { class: "steps" }, ["step_people", "step_specials", "step_menu"].map((k, i) =>
+      h("li", { class: i + 1 === n ? "on" : i + 1 < n ? "done" : "" }, h("span", { class: "snum" }, i + 1 < n ? "✓" : String(i + 1)), L.t(k, { inline: true }))));
+  }
+
+  /** No plan yet: 1. who eats which meals, 2. special food, 3. the menu is made. */
   function startPanel() {
     people = people || JSON.parse(JSON.stringify(D.defaults));
     guests = guests || {};
-    const create = (suggest) => call("/api/plan/create", { start: D.start, attendance: people, guests, suggest });
-    return peoplePanel(() => create(true), L.t("suggest_menu", { inline: true }),
-      h("button", { type: "button", class: "ghost", onclick: () => create(false) }, L.t("start_empty", { inline: true })));
+    specials = specials || {};
+    const create = (suggest) => call("/api/plan/create", { start: D.start, attendance: people, guests, suggest, specials: specialsList(specials) });
+    const goto = (n) => { startStep = n; render(); window.scrollTo(0, 0); };
+    if (startStep === 2) {
+      return [steps(2), specialsPanel(specials, [
+        h("button", { type: "button", class: "ghost", onclick: () => goto(1) }, "← ", L.t("back", { inline: true })),
+        h("span", { class: "spacer" }),
+        h("button", { type: "button", class: "ghost", onclick: () => create(false) }, L.t("start_empty", { inline: true })),
+        h("button", { type: "button", class: "primary", onclick: () => create(true) }, L.t("make_menu", { inline: true }), " →")])];
+    }
+    return [steps(1), peoplePanel(() => goto(2), h("span", {}, L.t("next", { inline: true }), " →"))];
   }
 
   // ---------------- the plan ----------------
@@ -144,6 +197,11 @@
         guests = JSON.parse(JSON.stringify(p.guests));
         render();
       } }, "👪 ", L.t("edit_people", { inline: true })),
+      h("button", { type: "button", "aria-pressed": String(editingSpecials), onclick: () => {
+        editingSpecials = !editingSpecials;
+        specials = {};
+        render();
+      } }, "✦ ", L.t("step_specials", { inline: true })),
       h("span", { class: "spacer" }),
       h("button", { type: "button", class: "ghost danger", onclick: async () => {
         if (confirm(L.both("delete_plan_q"))) { await call("/api/plan/delete", { id: p.id }); people = guests = null; }
@@ -222,6 +280,7 @@
           h("a", { href: `/recipes/${s.recipe_id}` }, recipeName(r, { inline: true })),
           h("small", { class: "muted" }, " (", dayLabel(first.date), ")")),
         h("div", { class: "sbtns" },
+          h("button", { type: "button", class: "icon ghost small", title: L.both("change_meal"), onclick: () => cookInstead(s, slot) }, "⇄"),
           h("button", { type: "button", class: "icon ghost small", title: L.both("remove_leftovers"),
             onclick: () => saveSession(s, { slots: s.slots.filter((x) => !(x.date === slot.date && x.meal === slot.meal)) }) }, "✕")));
     }
@@ -242,6 +301,7 @@
         h("button", { type: "button", class: "icon ghost small" + (s.locked ? " on" : ""), title: L.both(s.locked ? "unlock" : "lock"),
           "aria-pressed": String(s.locked), onclick: () => call("/api/plan/session/lock", { id: s.id, locked: !s.locked }) }, s.locked ? "🔒" : "🔓"),
         food ? h("button", { type: "button", class: "icon ghost small", title: L.both("swap"), onclick: () => call("/api/plan/session/swap", { id: s.id }) }, "⟳") : null,
+        h("button", { type: "button", class: "icon ghost small", title: L.both("change_meal"), onclick: () => changeSession(s) }, "⇄"),
         h("button", { type: "button", class: "icon ghost small", title: L.both("edit_meal"), onclick: () => editSession(s) }, "✎"),
         h("button", { type: "button", class: "icon ghost small danger", title: L.both("remove_meal"), onclick: () => call("/api/plan/session/delete", { id: s.id }) }, "✕")));
   }
@@ -325,12 +385,22 @@
     L.fill();
     drawPeriod();
     const main = $("main");
-    if (!D.plan) { main.replaceChildren(startPanel()); return; }
+    if (!D.plan) { main.replaceChildren(...startPanel()); return; }
     const panels = [toolbar()];
     if (editingPeople) {
       panels.push(peoplePanel(async () => {
         if (await call("/api/plan/people", { id: D.plan.id, attendance: people, guests })) { editingPeople = false; render(); }
       }, L.t("save_people", { inline: true }), h("button", { type: "button", class: "ghost", onclick: () => { editingPeople = false; render(); } }, L.t("cancel", { inline: true }))));
+    }
+    if (editingSpecials) {
+      const close = () => { editingSpecials = false; specials = null; render(); };
+      panels.push(specialsPanel(specials, [
+        h("span", { class: "spacer" }),
+        h("button", { type: "button", class: "ghost", onclick: close }, L.t("cancel", { inline: true })),
+        h("button", { type: "button", class: "primary", onclick: async () => {
+          if (!Object.keys(specials).length) return close();
+          if (await call("/api/plan/specials", { id: D.plan.id, specials: specialsList(specials) })) close();
+        } }, L.t("add_to_menu", { inline: true }))]));
     }
     panels.push(...summary());
     panels.push(h("div", { class: "days" }, D.frame.days.map(dayView)));
@@ -345,6 +415,21 @@
       id: s.id, recipe_id: s.recipe_id, cook_date: s.cook_date, slots: s.slots, scale: s.scale_set ? s.scale : null,
       locked: true, ...change,
     });
+  }
+
+  /** Another dish for a meal, chosen from the list: same day and meals. */
+  async function changeSession(s) {
+    const first = s.slots[0];
+    const id = await pickRecipe({ categories: [s.recipe.category], session: s.id, date: first?.date, meal: first?.meal });
+    if (id && id !== s.recipe_id) saveSession(s, { recipe_id: id, scale: null });
+  }
+
+  /** A lunch of leftovers gets its own dish instead. */
+  async function cookInstead(s, slot) {
+    const id = await pickRecipe({ categories: ["food"], date: slot.date, meal: slot.meal });
+    if (!id) return;
+    const rest = s.slots.filter((x) => !(x.date === slot.date && x.meal === slot.meal));
+    if (await saveSession(s, { slots: rest })) call("/api/plan/session/save", { plan_id: D.plan.id, recipe_id: id, slots: [{ date: slot.date, meal: slot.meal }] });
   }
 
   async function chooseFor(slot) {

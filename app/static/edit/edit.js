@@ -164,6 +164,7 @@
     $("cook_min").value = rec.cook_min ?? "";
     $("reheats").checked = rec.reheats ?? true;
     $("not_for_kids").checked = !!rec.not_for_kids;
+    $("special").checked = !!rec.special;
     $("favourite").checked = !!rec.favourite;
     $("cook_ahead").value = rec.cook_ahead ?? 0;
     $("order_days").value = rec.order_days ?? "";
@@ -193,7 +194,7 @@
       category: rec.category, day_type: rec.day_type, season: rec.season,
       main_ingredient: $("main_ingredient").value,
       portions: num(val("portions")), keeps_days: num(val("keeps_days")) ?? 0,
-      reheats: $("reheats").checked, not_for_kids: $("not_for_kids").checked, favourite: $("favourite").checked,
+      reheats: $("reheats").checked, not_for_kids: $("not_for_kids").checked, special: $("special").checked, favourite: $("favourite").checked,
       prep_min: num(val("prep_min")), cook_min: num(val("cook_min")),
       source_url: val("source_url").trim(), notes: val("notes"),
       holidays: rec.holidays || {}, cook_ahead: num(val("cook_ahead")) ?? 0, order_days: num(val("order_days")),

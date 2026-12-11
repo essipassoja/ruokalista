@@ -561,6 +561,77 @@ class HolidayFoodTest(PlannerTest):
         self.assertEqual(self.store.recipe(cake)["holidays"], {})
 
 
+class SpecialFoodTest(PlannerTest):
+    """Planning in three steps: who eats which meals (from the usual days in settings), special food
+    we have this week, then the menu."""
+
+    def test_dinner_days_from_settings(self):
+        year = self.settings.today().year
+        self.settings.save({"members": [
+            {"name": "Essi", "birth_year": 1990, "lunch_days": "1101100", "dinner_days": "1011110"},  # Tue and Sun out
+            {"name": "Partner", "birth_year": 1990},
+            {"name": "Taapero", "birth_year": year - 1}]})
+        essi, partner = (str(m["id"]) for m in self.settings.members()[:2])
+        fr = self.planner.frame(self.START, "sat")
+        att = self.planner.default_attendance(fr, self.settings.members())
+        self.assertEqual(att["dinner_away"], {essi: ["2027-01-19"]})   # Sunday is a weekend day: everyone home
+        v = self.planner.create({"start": self.START.isoformat(), "suggest": False})
+        self.assertEqual(v["plan"]["attendance"]["dinner_away"], {essi: ["2027-01-19"]})
+        tue = next(sl for sl in v["plan"]["slots"] if sl["date"] == "2027-01-19" and sl["meal"] == "dinner")
+        self.assertEqual(tue["people"], 2)
+        with self.assertRaises(ValueError):
+            self.settings.save({"members": [{"name": "X", "birth_year": 1990, "dinner_days": "11"}]})
+
+    def test_special_food_is_never_suggested(self):
+        self.many()
+        moose = self.recipe("Hirvikäristys", special=True)
+        self.assertTrue(self.store.recipe(moose)["special"])
+        for seed in range(8):
+            self.planner.rng.seed(seed)
+            v = self.planner.view_for(self.START)
+            if v["plan"]:
+                self.planner.delete(v["plan"]["id"])
+            v = self.planner.create({"start": self.START.isoformat()})
+            self.assertNotIn(moose, {x["recipe_id"] for x in v["plan"]["sessions"]})
+            for x in v["plan"]["sessions"][:3]:
+                if x["recipe"]["category"] == "food" and x["slots"]:
+                    w = self.planner.swap_session({"id": x["id"]})
+                    self.assertNotIn(moose, {y["recipe_id"] for y in w["plan"]["sessions"]})
+
+    def test_chosen_special_food_is_planned_first(self):
+        self.many()
+        moose = self.recipe("Hirvikäristys", special=True, day_type="weekday")
+        reindeer = self.recipe("Poronkäristys", special=True)
+        v = self.planner.create({"start": self.START.isoformat(), "specials": [
+            {"recipe_id": moose, "date": "2027-01-19"}, {"recipe_id": reindeer, "date": None}]})
+        plan = v["plan"]
+        by = {x["recipe_id"]: x for x in plan["sessions"]}
+        self.assertEqual(by[moose]["cook_date"], "2027-01-19")
+        self.assertTrue(by[moose]["locked"] and by[reindeer]["locked"])
+        self.assertIn({"date": "2027-01-19", "meal": "dinner"}, by[moose]["slots"])
+        self.assertIn({"date": "2027-01-20", "meal": "lunch"}, by[moose]["slots"])     # its leftovers
+        self.assertEqual(plan["warnings"], [])                                         # the rest is filled around them
+        again = self.planner.suggest(plan["id"])["plan"]
+        self.assertTrue({moose, reindeer} <= {x["recipe_id"] for x in again["sessions"]})
+
+    def test_special_food_added_later_replaces_a_suggestion(self):
+        self.many()
+        moose = self.recipe("Hirvikäristys", special=True)
+        v = self.planner.create({"start": self.START.isoformat()})
+        pid = v["plan"]["id"]
+        before = next(x for x in v["plan"]["sessions"] if x["cook_date"] == "2027-01-20" and x["recipe"]["category"] == "food")
+        v = self.planner.add_specials({"id": pid, "specials": [{"recipe_id": moose, "date": "2027-01-20"}]})
+        ids = {x["recipe_id"] for x in v["plan"]["sessions"]}
+        self.assertIn(moose, ids)
+        self.assertNotIn(before["recipe_id"], ids)
+        self.assertEqual(v["plan"]["warnings"], [])
+        # a dinner chosen by hand is not taken over
+        with self.assertRaises(ValueError):
+            self.planner.add_specials({"id": pid, "specials": [{"recipe_id": self.recipe("Poro"), "date": "2027-01-20"}]})
+        with self.assertRaises(ValueError):
+            self.planner.add_specials({"id": pid, "specials": [{"recipe_id": moose, "date": "2027-03-01"}]})
+
+
 class WebImportTest(unittest.TestCase):
     PAGE = """<html lang="fi"><head><script type="application/ld+json">
     {"@context": "https://schema.org", "@graph": [{"@type": "WebPage"}, {"@type": ["Recipe"], "name": "Broileripata &amp; riisi",

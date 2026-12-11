@@ -192,6 +192,12 @@ MIGRATIONS = [
     """
     ALTER TABLE ingredients ADD COLUMN pack_size REAL;
     """,
+    # 8: the usual dinner days of each family member (Mon..Sun, like lunch_days), and special food: recipes
+    #    made from something we don't always have (moose, reindeer…), never suggested on their own
+    """
+    ALTER TABLE members ADD COLUMN dinner_days TEXT NOT NULL DEFAULT '1111111';
+    ALTER TABLE recipes ADD COLUMN special INTEGER NOT NULL DEFAULT 0;
+    """,
 ]
 
 

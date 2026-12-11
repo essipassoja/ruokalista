@@ -139,3 +139,4 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap:
 .isearch-row + .isearch-row { border-top: 1px solid var(--border); }
 .isearch-row.first { background: var(--accent-soft); }
 .isearch-row.new { color: var(--accent-strong); font-weight: 600; }
+.badge.special { color: var(--accent-strong); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }

@@ -17,16 +17,19 @@ gets learned along the way. The full plan is in [PLAN.md](PLAN.md).
   in large text, timers from the step text ("simmer 20 min" → ⏱ 20 min), and the screen stays on (over https)
 - **FI / EN button** in the header swaps the main language on that device; the other language is always shown
   smaller underneath
-- **Settings**: family members (age → portion size, usual lunch days at home), portion sizes by age, summer /
+- **Settings**: family members (age → portion size, usual lunch and dinner days at home), portion sizes by age, summer /
   winter mode, shopping day and the other planning rules, Finnish public holidays (worked out for every year),
   holiday periods, Google Calendar days off, store section order, and the main language for new devices.
   A preview shows the coming four weeks as weekday or weekend days, and why.
 
-- **Weekly menu** (`/plan`): starts with "which days are you home for lunch?" (ticked from the usual days),
-  dinners away and guests, then suggests the week: the rules first (summer/winter, weekday/weekend food, food that
+- **Weekly menu** (`/plan`) in three steps: **1.** who eats which meals, a day × lunch/dinner matrix filled in
+  from the usual days in settings (tap a name to change it), and guests; **2.** special food we have this week
+  (moose, reindeer…: recipes marked *special food* are never suggested on their own), each on a chosen dinner or
+  wherever it fits best; **3.** the suggested week around them: the rules first (summer/winter, weekday/weekend food, food that
   spoils easily cooked at most N days after a shopping trip, at most one "not for kids" dish with Piltti for the
   toddler), then variety, favourites and nothing cooked in the last weeks. Every dinner's leftovers cover the next
-  lunch; amounts are scaled to who eats ("cook ×1.25"). Lock, swap, choose yourself, move, change which meals a dish
+  lunch; amounts are scaled to who eats ("cook ×1.25"). Every dish can be changed (⇄ choose another, ⟳ another suggestion,
+  a leftover lunch can get its own dish); lock, move, change which meals a dish
   covers, switch a day between weekday and weekend, add breakfasts, baking, drinks and preserving, and confirm the
   week. Fresh food cooked late in the week goes on an **extra run** list. Gaps and broken rules are shown, not hidden.
 
@@ -159,7 +162,8 @@ All JSON. Changes are `POST` with `Content-Type: application/json`.
 | `GET /api/today?from=YYYY-MM-DD&days=N` | each day's meals and what's cooked, from the menus (open to other apps) |
 | `GET /api/plan?start=YYYY-MM-DD` | a period's plan (a Saturday; default: the current one), or the "who's home" defaults |
 | `GET /api/plan/candidates?plan=N&date=…&meal=…` | every recipe with what it would break on that meal |
-| `POST /api/plan/create` | `{"start", "attendance", "guests", "suggest": true}` |
+| `POST /api/plan/create` | `{"start", "attendance", "guests", "specials": [{"recipe_id", "date"?}], "suggest": true}` |
+| `POST /api/plan/specials` | `{"id", "specials": [{"recipe_id", "date"?}]}`: special food onto a dinner, replacing a suggestion |
 | `POST /api/plan/suggest` | `{"id"}`: fill the week again; locked and hand-chosen dishes stay |
 | `POST /api/plan/people` | `{"id", "attendance", "guests"}` |
 | `POST /api/plan/day` | `{"plan_id", "date", "type": "weekday" \| "weekend" \| null}` |

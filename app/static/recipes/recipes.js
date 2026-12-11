@@ -2,7 +2,7 @@
 (function () {
   const KEY = "ruokalista.recipeFilters";
   const SORTS = ["name", "last", "most", "longest"];
-  const st = Object.assign({ q: "", cat: "all", fav: false, day: "", season: "", main: "", fresh: false, kids: false, missing: false, sort: "name" },
+  const st = Object.assign({ q: "", cat: "all", fav: false, day: "", season: "", main: "", fresh: false, kids: false, special: false, missing: false, sort: "name" },
     JSON.parse(sessionStorage.getItem(KEY) || "{}"));
   let V, recipes = [];
 
@@ -23,9 +23,9 @@
     options($("fDay"), V.day_types, st.day);
     options($("fSeason"), V.seasons, st.season);
     options($("fMain"), V.main_ingredients, st.main);
-    $("fFresh").checked = st.fresh; $("fKids").checked = st.kids; $("fMissing").checked = st.missing;
+    $("fFresh").checked = st.fresh; $("fKids").checked = st.kids; $("fSpecial").checked = st.special; $("fMissing").checked = st.missing;
     $("sort").replaceChildren(...SORTS.map((k) => h("option", { value: k, selected: st.sort === k }, L.both("sort_" + k))));
-    const n = ["day", "season", "main"].filter((k) => st[k]).length + ["fresh", "kids", "missing"].filter((k) => st[k]).length;
+    const n = ["day", "season", "main"].filter((k) => st[k]).length + ["fresh", "kids", "special", "missing"].filter((k) => st[k]).length;
     $("moreBtn").classList.toggle("on", n > 0);
   }
 
@@ -39,6 +39,7 @@
       if (st.main && r.main_ingredient !== st.main) continue;
       if (st.fresh && !r.perishable) continue;
       if (st.kids && !r.not_for_kids) continue;
+      if (st.special && !r.special) continue;
       if (st.missing && r.name_fi && r.name_en) continue;
       let score = 1;
       if (st.q.trim()) {
@@ -73,6 +74,7 @@
       r.season !== "any" ? h("span", { class: "badge" }, label(V, "seasons", r.season, { inline: true })) : null,
       r.perishable ? h("span", { class: "badge fresh" }, "⏳ ", L.t("perishable", { inline: true })) : null,
       r.not_for_kids ? h("span", { class: "badge kids" }, L.t("not_for_kids", { inline: true })) : null,
+      r.special ? h("span", { class: "badge special" }, "✦ ", L.t("special", { inline: true })) : null,
       time ? h("span", { class: "badge" }, `⏱ ${time} min`) : null,
       r.cooked ? h("span", { class: "badge", title: L.both("cooked_times") }, `✓ ${r.cooked}× · ${shortDate(r.last_cooked)}`) : null);
     const star = h("button", { type: "button", class: "star" + (r.favourite ? " on" : ""), "aria-pressed": String(r.favourite),
@@ -120,10 +122,10 @@
       more.hidden = !more.hidden;
       $("moreBtn").setAttribute("aria-expanded", String(!more.hidden));
     };
-    if (["day", "season", "main", "fresh", "kids", "missing"].some((k) => st[k])) $("more").hidden = false;
+    if (["day", "season", "main", "fresh", "kids", "special", "missing"].some((k) => st[k])) $("more").hidden = false;
     const bind = (id, key, prop = "value") => $(id).addEventListener("change", (e) => { st[key] = e.target[prop]; controls(); render(); });
     bind("fDay", "day"); bind("fSeason", "season"); bind("fMain", "main");
-    bind("fFresh", "fresh", "checked"); bind("fKids", "kids", "checked"); bind("fMissing", "missing", "checked");
+    bind("fFresh", "fresh", "checked"); bind("fKids", "kids", "checked"); bind("fSpecial", "special", "checked"); bind("fMissing", "missing", "checked");
     bind("sort", "sort");
     L.onChange(() => { if (V) { controls(); render(); } });
     load();

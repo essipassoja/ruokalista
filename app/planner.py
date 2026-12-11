@@ -102,11 +102,17 @@ class Planner:
 
     # ================================================================ who eats
     def default_attendance(self, fr: dict, members: list[dict]) -> dict:
-        lunch = {}
+        """Who eats which meal, from each member's usual days in settings. Weekend days and
+        holidays count everyone in."""
+        lunch, away = {}, {}
+        usual = lambda m, k, d: d["type"] == "weekend" or m[k][date.fromisoformat(d["date"]).weekday()] == "1"  # noqa: E731
         for m in members:
-            lunch[str(m["id"])] = [d["date"] for d in fr["days"] if "lunch" in d["meals"] and
-                                   (d["type"] == "weekend" or m["lunch_days"][date.fromisoformat(d["date"]).weekday()] == "1")]
-        return {"lunch": lunch, "dinner_away": {}}
+            mid = str(m["id"])
+            lunch[mid] = [d["date"] for d in fr["days"] if "lunch" in d["meals"] and usual(m, "lunch_days", d)]
+            out = [d["date"] for d in fr["days"] if "dinner" in d["meals"] and not usual(m, "dinner_days", d)]
+            if out:
+                away[mid] = out
+        return {"lunch": lunch, "dinner_away": away}
 
     def check_people(self, fr: dict, members: list[dict], attendance, guests) -> tuple[dict, dict]:
         if not isinstance(attendance, dict) or not isinstance(guests, dict):
@@ -552,9 +558,70 @@ class Planner:
             plan_id = c.execute("INSERT INTO plans(start, shop_day, attendance, guests) VALUES(?,?,?,?)",
                                 (start.isoformat(), shop_day, json.dumps(att), json.dumps(guests))).lastrowid
         self._add_holiday_food(plan_id)
+        self._place_specials(plan_id, body.get("specials") or [])
         if body.get("suggest", True):
             self.suggest(plan_id)
         return self.view(plan_id)
+
+    def add_specials(self, body: dict) -> dict:
+        """Special food added to a plan that exists: it takes a dinner, replacing a suggestion there."""
+        p = self._plan(body.get("id"))
+        self._place_specials(p["id"], body.get("specials") or [])
+        self._fill_lunches(p["id"])
+        return self.view(p["id"])
+
+    def _place_specials(self, plan_id: int, specials) -> None:
+        """Special food we have this week (moose, reindeer…): each on the dinner chosen for it, or on
+        the dinner where it fits best. It is locked, so suggesting the rest of the week keeps it."""
+        if not isinstance(specials, list) or len(specials) > 14:
+            raise ValueError("specials: virheellinen / invalid")
+        for sp in specials:
+            if not isinstance(sp, dict):
+                raise ValueError("specials: virheellinen / invalid")
+            ctx = self._context(self._plan(plan_id))
+            r = ctx["recipes"].get(_id(sp.get("recipe_id"), "recipe_id"))
+            if not r or r["category"] != "food":
+                raise ValueError("Valitse ruokaresepti / Choose a food recipe")
+            all_slots = self.slots_of(ctx["frame"])
+            fixed = {sl for x in ctx["sessions"] if x["locked"] or x["holiday"] or
+                     ctx["recipes"].get(x["recipe_id"], {}).get("category") != "food" for sl in x["slots"]}
+            covered = {sl for x in ctx["sessions"] for sl in x["slots"]}
+            dinners = [d for d, m in all_slots if m == "dinner" and (d, m) not in fixed and
+                       (self._eaters(ctx, d, m) or ctx["guests"].get(f"{d} {m}"))]
+            want = sp.get("date") or None
+            if want is not None:
+                if want not in {d for d, m in all_slots if m == "dinner"}:
+                    raise ValueError("Päivällinen ei ole tällä jaksolla / That dinner is not in this period")
+                if want not in dinners:
+                    raise ValueError("Sille päivälliselle on jo valittu ruoka / That dinner is already chosen")
+                day = want
+            else:
+                if not dinners:
+                    raise ValueError("Ei vapaata päivällistä / No free dinner left")
+                long = (r["prep_min"] or 0) + (r["cook_min"] or 0) > 60
+
+                def rank(d):
+                    chk = self.check(ctx, r, d, [(d, "dinner")])
+                    bad = [w for w in chk["warnings"] if w["code"] not in ("repeat", "in_plan")]
+                    return (len(bad), (d, "dinner") in covered,
+                            long and ctx["day"][d]["type"] != "weekend", self.rng.random())
+                day = min(dinners, key=rank)
+            # a suggestion already on that dinner gives way
+            old = [x["id"] for x in ctx["sessions"] if (day, "dinner") in x["slots"]]
+            slots = [(day, "dinner")]
+            nxt = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+            if (nxt, "lunch") in all_slots and (nxt, "lunch") not in fixed and self._eaters(ctx, nxt, "lunch")                     and r["reheats"] and r["keeps_days"] >= 1:
+                slots.append((nxt, "lunch"))
+            with self.db.tx() as c:
+                if old:
+                    c.execute(f"DELETE FROM sessions WHERE id IN ({','.join('?' * len(old))})", old)
+                if len(slots) > 1:          # its leftovers take the next lunch from a suggestion's
+                    c.execute("DELETE FROM session_slots WHERE date=? AND meal='lunch' AND session_id IN "
+                              "(SELECT id FROM sessions WHERE plan_id=? AND locked=0 AND holiday IS NULL)", (nxt, plan_id))
+                sid = c.execute("INSERT INTO sessions(plan_id, recipe_id, cook_date, locked) VALUES(?,?,?,1)",
+                                (plan_id, r["id"], day)).lastrowid
+                c.executemany("INSERT INTO session_slots(session_id, date, meal) VALUES(?,?,?)",
+                              [(sid, d, m) for d, m in slots])
 
     def delete(self, plan_id) -> dict:
         p = self._plan(plan_id)
@@ -792,8 +859,8 @@ class Planner:
         best, best_score = None, None
         for relax in (False, True):          # if nothing fits, allow recently cooked recipes
             for r in ctx["recipes"].values():
-                if r["category"] != "food" or r["id"] in exclude:
-                    continue
+                if r["category"] != "food" or r["special"] or r["id"] in exclude:
+                    continue                     # special food only when we say we have it
                 if r["holidays"] and not self._its_holiday(ctx, r, cook):
                     continue                     # holiday food only on its holiday
                 chk = self.check(ctx, r, cook, slots)

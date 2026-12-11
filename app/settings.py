@@ -113,11 +113,12 @@ def check_member(m: dict, today: date) -> dict:
         raise ValueError("Anna perheenjäsenelle nimi / Give the family member a name")
     year = _number(m, "birth_year", today.year - 110, today.year, whole=True)
     weight = _number(m, "weight", 0, 3, optional=True)
-    lunch = m.get("lunch_days", DEFAULT_LUNCH)
-    if not isinstance(lunch, str) or not re.fullmatch(r"[01]{7}", lunch):
-        raise ValueError("lunch_days: virheellinen / invalid")
-    return {"id": int(m["id"]) if m.get("id") else None, "name": name, "birth_year": year, "weight": weight,
-            "lunch_days": lunch}
+    days = {}
+    for k in ("lunch_days", "dinner_days"):
+        days[k] = m.get(k, DEFAULT_LUNCH)
+        if not isinstance(days[k], str) or not re.fullmatch(r"[01]{7}", days[k]):
+            raise ValueError(f"{k}: virheellinen / invalid")
+    return {"id": int(m["id"]) if m.get("id") else None, "name": name, "birth_year": year, "weight": weight, **days}
 
 
 def check_period(p: dict) -> dict:
@@ -151,7 +152,7 @@ class Settings:
 
     def members(self) -> list[dict]:
         today, weights = self.today(), self.values()["portion_weights"]
-        rows = self.db.query("SELECT id, name, birth_year, weight, lunch_days FROM members ORDER BY pos, id")
+        rows = self.db.query("SELECT id, name, birth_year, weight, lunch_days, dinner_days FROM members ORDER BY pos, id")
         for m in rows:
             m["age"] = today.year - m["birth_year"]
             m["group"] = age_group(m["birth_year"], today)
@@ -205,11 +206,11 @@ class Settings:
             keep = [m["id"] for m in members if m["id"]]
             c.execute(f"DELETE FROM members WHERE id NOT IN ({','.join('?' * len(keep))})", keep)
             for pos, m in enumerate(members):
-                vals = (m["name"], m["birth_year"], m["weight"], m["lunch_days"], pos)
-                if m["id"] and c.execute("UPDATE members SET name=?, birth_year=?, weight=?, lunch_days=?, pos=? WHERE id=?",
-                                         (*vals, m["id"])).rowcount:
+                vals = (m["name"], m["birth_year"], m["weight"], m["lunch_days"], m["dinner_days"], pos)
+                if m["id"] and c.execute("UPDATE members SET name=?, birth_year=?, weight=?, lunch_days=?, dinner_days=?, pos=? "
+                                         "WHERE id=?", (*vals, m["id"])).rowcount:
                     continue
-                c.execute("INSERT INTO members(name, birth_year, weight, lunch_days, pos) VALUES(?,?,?,?,?)", vals)
+                c.execute("INSERT INTO members(name, birth_year, weight, lunch_days, dinner_days, pos) VALUES(?,?,?,?,?,?)", vals)
             keep = [p["id"] for p in periods if p["id"]]
             c.execute(f"DELETE FROM holiday_periods WHERE id NOT IN ({','.join('?' * len(keep))})", keep)
             for p in periods:
