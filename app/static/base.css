@@ -165,3 +165,11 @@ dialog.moredlg form { max-height: calc(92vh - 40px); overflow: auto; }
 .chosen li { border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px; display: grid; gap: 6px; }
 .chosen .row { flex-wrap: nowrap; }
 .chosen .cname { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: break-word; }
+
+/* the "+ New …" button in a page header: just a round + on phones, so it fits beside the title */
+.top > .row { flex-wrap: nowrap; flex: none; }
+@media (max-width: 560px) {
+  .top-add { width: 44px; min-width: 44px; height: 44px; padding: 0; justify-content: center; border-radius: 50%; }
+  .top-add > span { display: none; }
+  .top-add > b { font-size: 24px; font-weight: 500; line-height: 1; }
+}
