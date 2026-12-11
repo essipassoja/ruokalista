@@ -730,7 +730,8 @@ class Planner:
             scale = None
         else:
             try:
-                scale = float(str(scale).replace(",", "."))
+                # "1", "1,5", "2x", "×2" all mean the same kind of thing
+                scale = float(str(scale).replace(",", ".").strip().strip("xX×*").strip())
             except ValueError:
                 raise ValueError("Määrä: luku / Amount: a number") from None
             if not 0.1 <= scale <= 20:

@@ -404,6 +404,10 @@ class PlannerTest(unittest.TestCase):
                                        "slots": [{"date": "2027-01-18", "meal": "dinner"}, {"date": "2027-01-19", "meal": "lunch"}]})
         x = v["plan"]["sessions"][0]
         self.assertEqual((x["portions_needed"], x["scale"], x["warnings"], x["window"]), (4.6, 1.25, [], "main"))
+        # bought as whole batches instead: more than is eaten is fine (leftovers), and "2x" is understood
+        for typed, want in (("2x", 2.0), ("×1", 1.0), ("1,5", 1.5)):
+            v = self.planner.save_session({**{k: x[k] for k in ("id", "recipe_id", "cook_date", "slots")}, "scale": typed})
+            self.assertEqual((v["plan"]["sessions"][0]["scale"], v["plan"]["sessions"][0]["scale_set"]), (want, True))
         # not for kids: the toddler gets Piltti instead. A dinner chosen by hand also feeds the next lunch.
         v = self.planner.save_session({"plan_id": pid, "recipe_id": hot, "slots": [{"date": "2027-01-17", "meal": "dinner"}]})
         x = next(s for s in v["plan"]["sessions"] if s["recipe_id"] == hot)

@@ -607,8 +607,11 @@
       e.preventDefault();
       const slots = extra ? [] : boxes.map((b) => b.querySelector("input")).filter((cb) => cb.checked).map((cb) => cb.slot);
       const changed = recipeId !== s.recipe_id && !s.side_of;
+      const btn = dlg.querySelector("button[type=submit]");
+      btn.disabled = true;          // the Pi can take a moment: show the press was noticed
       const ok = await call("/api/plan/session/save", { id: s.id, recipe_id: recipeId, cook_date: cookSel.value || null, slots,
         scale: scale.value.trim() || null, locked: true, ask_side: changed });
+      btn.disabled = false;
       if (ok) {
         dlg.close();
         if (changed) askSide(s.id);

@@ -11,7 +11,8 @@ function h(tag, attrs = {}, ...children) {
     if (v == null || v === false) continue;
     if (k === "class") el.className = v;
     else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (k in el && typeof v !== "string") el[k] = v;
+    // a <textarea> shows its text, not a value attribute, so its value is set as a property
+    else if (k in el && (typeof v !== "string" || (k === "value" && tag === "textarea"))) el[k] = v;
     else el.setAttribute(k, v === true ? "" : v);
   }
   el.append(...children.flat().filter((c) => c != null && c !== false));
@@ -80,7 +81,10 @@ const unitText = (V, key) => { const u = V.by.units[key]; return u ? (L.main ===
 let toastTimer;
 function toast(msg, error = false) {
   let el = $("toast");
-  if (!el) { el = h("div", { id: "toast", role: "status", "aria-live": "polite" }); document.body.append(el); }
+  if (!el) el = h("div", { id: "toast", role: "status", "aria-live": "polite" });
+  // an open window covers everything outside it: the message goes inside it so it can be seen
+  const host = [...document.querySelectorAll("dialog[open]")].pop() || document.body;
+  if (el.parentNode !== host) host.append(el);
   el.className = "toast" + (error ? " error" : "");
   el.replaceChildren(msg);
   el.hidden = false;
