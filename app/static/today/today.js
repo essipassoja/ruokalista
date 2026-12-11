@@ -13,11 +13,12 @@
 
   function dish(x, big) {
     if (x.leftovers) {
-      return h("li", { class: "dish left" }, h("span", { class: "lbl" }, "↺ ", L.t("leftovers", { inline: true }), ": "),
+      return h("li", { class: "dish left" + (x.side ? " side" : "") }, h("span", { class: "lbl" }, x.side ? "＋ " : ["↺ ", L.t("leftovers", { inline: true }), ": "]),
         h("a", { href: `/recipes/${x.recipe_id}` }, L.bi(x.fi, x.en, { inline: !big })),
         h("small", { class: "muted" }, " (", dayLabel(x.cook_date), ")"));
     }
-    return h("li", { class: "dish" }, h("a", { href: cookLink(x) }, L.bi(x.fi, x.en, { inline: !big })),
+    return h("li", { class: "dish" + (x.side ? " side" : "") }, x.side ? h("span", { class: "lbl" }, "＋ ") : null,
+      h("a", { href: cookLink(x) }, L.bi(x.fi, x.en, { inline: !big })),
       x.scale !== 1 ? h("span", { class: "badge scale" }, `${L.tt("cook")} ×${L.num(x.scale)}`) : null,
       x.holiday ? h("span", { class: "badge hol" }, "✶") : null);
   }

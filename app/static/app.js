@@ -352,7 +352,7 @@ async function moreDialog(planId) {
 
   return new Promise((resolve) => {
     let result = null;
-    const body = h("div", { class: "more" });
+    const body = h("div", { class: "whatelse" });
     const amountText = (a, u) => a != null ? `${L.num(a)} ${unitText(V, u)}`.trim() : "";
     const whoRow = (x) => x.per_person && members.length ? whoPicker(members, x.for) : null;
     const openGroups = new Set();            // shop groups opened, kept open while choosing

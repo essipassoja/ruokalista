@@ -18,6 +18,12 @@ DAY_TYPES = [
     ("weekend", "Viikonloppuruoka", "Weekend"),
     ("either", "Kumpi tahansa", "Either"),
 ]
+# what kind of dish a food recipe is: a whole meal, a main that needs a side dish, or a side dish
+DISHES = [
+    ("complete", "Kokonainen ateria", "Complete meal"),
+    ("needs_side", "Pääruoka, tarvitsee lisukkeen", "Main dish, needs a side"),
+    ("side", "Lisuke", "Side dish"),
+]
 SEASONS = [
     ("any", "Ympäri vuoden", "Any season"),
     ("summer", "Kesä", "Summer"),
@@ -106,6 +112,7 @@ def as_json() -> dict:
     return {
         "categories": pick(CATEGORIES),
         "day_types": pick(DAY_TYPES),
+        "dishes": pick(DISHES),
         "seasons": pick(SEASONS),
         "main_ingredients": pick(MAIN_INGREDIENTS),
         "sections": [{"key": k, "fi": fi, "en": en, "food": k not in NON_FOOD} for k, fi, en in SECTIONS],

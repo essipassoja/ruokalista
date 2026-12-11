@@ -182,7 +182,7 @@ class Store:
     def recipes(self) -> list[dict]:
         rows = self.db.query(
             "SELECT r.id, r.name_fi, r.name_en, r.category, r.day_type, r.season, r.portions, r.not_for_kids, "
-            "r.main_ingredient, r.prep_min, r.cook_min, r.favourite, r.updated, r.keeps_days, r.reheats, r.special, "
+            "r.main_ingredient, r.prep_min, r.cook_min, r.favourite, r.updated, r.keeps_days, r.reheats, r.special, r.dish, "
             "r.cook_ahead, r.order_days, r.order_fi, r.order_en, "
             "(SELECT group_concat(h.holiday || ':' || h.mode) FROM recipe_holidays h WHERE h.recipe_id=r.id) AS holidays, "
             # what we've cooked: from confirmed weeks, up to today
@@ -240,6 +240,7 @@ class Store:
             "desc_fi": _text(d, "desc_fi", MAX_TEXT), "desc_en": _text(d, "desc_en", MAX_TEXT),
             "category": _choice(d, "category", vocab.CATEGORIES, "food"),
             "day_type": _choice(d, "day_type", vocab.DAY_TYPES, "either"),
+            "dish": _choice(d, "dish", vocab.DISHES, "complete"),
             "season": _choice(d, "season", vocab.SEASONS, "any"),
             "portions": _number(d, "portions", 0.5, 100),
             "keeps_days": _number(d, "keeps_days", 0, 30, whole=True),
@@ -256,6 +257,8 @@ class Store:
             "order_days": _number(d, "order_days", 1, 120, optional=True, whole=True),
             "order_fi": _text(d, "order_fi", 300), "order_en": _text(d, "order_en", 300),
         }
+        if r["category"] != "food":
+            r["dish"], r["special"] = "complete", 0      # side dishes and special food are food
         if r["source_url"] and not re.match(r"https?://", r["source_url"]):
             raise ValueError("Lähteen osoitteen pitää alkaa http:// tai https:// / "
                              "The source address must start with http:// or https://")

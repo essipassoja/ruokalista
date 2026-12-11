@@ -132,7 +132,7 @@
     const box = h("section", { class: "panel specials" });
     const dinners = D.frame.days.filter((d) => d.meals.includes("dinner"));
     const onMenu = new Set((D.plan?.sessions || []).map((s) => s.recipe_id));
-    const list = Object.values(R).filter((r) => r.special && r.category === "food")
+    const list = Object.values(R).filter((r) => r.special && r.category === "food" && r.dish !== "side")
       .sort((a, b) => L.text(a.name_fi, a.name_en).localeCompare(L.text(b.name_fi, b.name_en), L.main));
     function redraw() {
       box.replaceChildren(
@@ -274,10 +274,12 @@
     const first = s.slots[0];
     const isCook = first && first.date === slot.date && first.meal === slot.meal;
     const r = s.recipe;
+    const sides = D.plan.sessions.filter((x) => x.side_of === s.id);
     if (!isCook) {
       return h("div", { class: "sess left" },
         h("div", { class: "sname" }, h("span", { class: "lbl" }, "↺ ", L.t("leftovers", { inline: true }), ": "),
           h("a", { href: `/recipes/${s.recipe_id}` }, recipeName(r, { inline: true })),
+          ...sides.flatMap((x) => [" + ", h("a", { href: `/recipes/${x.recipe_id}` }, recipeName(x.recipe, { inline: true }))]),
           h("small", { class: "muted" }, " (", dayLabel(first.date), ")")),
         h("div", { class: "sbtns" },
           h("button", { type: "button", class: "icon ghost small", title: L.both("change_meal"), onclick: () => cookInstead(s, slot) }, "⇄"),
@@ -296,7 +298,13 @@
           r.favourite ? h("span", { class: "badge fav" }, "★") : null,
           s.holiday ? h("span", { class: "badge hol" }, "✶") : null,
           s.cook_date && s.cook_date < first.date ? h("span", { class: "badge" }, L.t("made_on", { inline: true }), " ", dayLabel(s.cook_date)) : null),
-        warnList(s.warnings)),
+        warnList(s.warnings),
+        sides.map(sideView),
+        s.needs_side ? h("div", { class: "side missing" },
+          h("span", { class: "slbl" }, "＋ ", L.t("no_side", { inline: true })),
+          h("span", { class: "sidebtns" },
+            h("button", { type: "button", class: "small", onclick: () => call("/api/plan/session/side", { id: s.id }) }, "⟳ ", L.t("suggest_side", { inline: true })),
+            h("button", { type: "button", class: "small ghost", onclick: () => chooseSide(s) }, L.t("choose", { inline: true }), "…"))) : null),
       h("div", { class: "sbtns" },
         h("button", { type: "button", class: "icon ghost small" + (s.locked ? " on" : ""), title: L.both(s.locked ? "unlock" : "lock"),
           "aria-pressed": String(s.locked), onclick: () => call("/api/plan/session/lock", { id: s.id, locked: !s.locked }) }, s.locked ? "🔒" : "🔓"),
@@ -306,8 +314,20 @@
         h("button", { type: "button", class: "icon ghost small danger", title: L.both("remove_meal"), onclick: () => call("/api/plan/session/delete", { id: s.id }) }, "✕")));
   }
 
+  /** A side dish under its main: what it is, how much, and its own buttons. */
+  function sideView(x) {
+    return h("div", { class: "side" },
+      h("span", { class: "slbl" }, "＋ ", h("a", { href: `/recipes/${x.recipe_id}` }, recipeName(x.recipe, { inline: true })),
+        h("span", { class: "badge scale" }, `×${L.num(x.scale)}`)),
+      h("span", { class: "sidebtns" },
+        h("button", { type: "button", class: "icon ghost small", title: L.both("swap_side"), onclick: () => call("/api/plan/session/swap", { id: x.id }) }, "⟳"),
+        h("button", { type: "button", class: "icon ghost small", title: L.both("change_side"), onclick: () => changeSession(x) }, "⇄"),
+        h("button", { type: "button", class: "icon ghost small danger", title: L.both("remove_side"), onclick: () => call("/api/plan/session/delete", { id: x.id }) }, "✕")),
+      warnList(x.warnings));
+  }
+
   function slotView(slot) {
-    const sess = slot.sessions.map(sessionById).filter(Boolean);
+    const sess = slot.sessions.map(sessionById).filter((s) => s && !s.side_of);   // sides are drawn with their main
     const info = [`${slot.people} ${L.tt("people_short")}`];
     if (slot.people) info.push(`${L.num(slot.portions, 1)} ${L.tt("portions_short")}`);
     if (slot.guests) info.push(`+${slot.guests.adults + slot.guests.kids} ${L.tt("guests_short")}`);
@@ -331,7 +351,7 @@
 
   // earlier dinners whose leftovers could cover a lunch
   function leftoverMenu(slot) {
-    const options = D.plan.sessions.filter((s) => s.recipe.category === "food" && s.cook_date && s.cook_date < slot.date &&
+    const options = D.plan.sessions.filter((s) => s.recipe.category === "food" && !s.side_of && s.cook_date && s.cook_date < slot.date &&
       (dd(slot.date) - dd(s.cook_date)) / 864e5 <= Math.max(1, s.recipe.keeps_days));
     if (!options.length) return null;
     const sel = h("select", { class: "small", onchange: (e) => {
@@ -420,22 +440,58 @@
   /** Another dish for a meal, chosen from the list: same day and meals. */
   async function changeSession(s) {
     const first = s.slots[0];
-    const id = await pickRecipe({ categories: [s.recipe.category], session: s.id, date: first?.date, meal: first?.meal });
-    if (id && id !== s.recipe_id) saveSession(s, { recipe_id: id, scale: null });
+    const id = await pickRecipe({ categories: [s.recipe.category], session: s.id, date: first?.date, meal: first?.meal,
+      filter: s.side_of ? isSide : notSide });
+    if (!id || id === s.recipe_id) return;
+    if (await saveSession(s, { recipe_id: id, scale: null, ask_side: !s.side_of }) && !s.side_of) askSide(s.id);
+  }
+
+  /** Right after a main that needs a side is chosen by hand: which side dish? Chosen from the side
+   *  dishes, or "suggest one", or (when it has one already) keep that one. */
+  async function askSide(mainId) {
+    const main = sessionById(mainId);
+    if (!main || main.recipe.dish !== "needs_side" || !Object.values(R).some(isSide)) return;
+    const had = D.plan.sessions.find((x) => x.side_of === main.id);
+    const first = main.slots[0];
+    const id = await pickRecipe({ categories: ["food"], filter: isSide, session: main.id, date: first?.date, meal: first?.meal,
+      title: h("span", {}, L.t("pick_side"), h("small", { class: "muted" }, " · ", recipeName(main.recipe, { inline: true }))),
+      cancelLabel: had ? h("span", {}, L.t("keep", { inline: true }), ": ", recipeName(had.recipe, { inline: true })) : L.t("later", { inline: true }),
+      suggestLabel: L.t("suggest_side", { inline: true }) });
+    if (id === "suggest") call(had ? "/api/plan/session/swap" : "/api/plan/session/side", { id: had ? had.id : main.id });
+    else if (id && had) { if (id !== had.recipe_id) saveSession(had, { recipe_id: id, scale: null }); }
+    else if (id) call("/api/plan/session/save", { plan_id: D.plan.id, recipe_id: id, side_of: main.id, slots: [] });
+  }
+  /** The main just added for a meal, to ask for its side. */
+  const mainAt = (recipeId, slot) => D.plan.sessions.find((x) => !x.side_of && x.recipe_id === recipeId &&
+    x.slots.some((y) => y.date === slot.date && y.meal === slot.meal));
+
+  /** A side dish chosen for a main that has none. */
+  async function chooseSide(main) {
+    const first = main.slots[0];
+    const id = await pickRecipe({ categories: ["food"], session: main.id, date: first?.date, meal: first?.meal, filter: isSide });
+    if (id) call("/api/plan/session/save", { plan_id: D.plan.id, recipe_id: id, side_of: main.id, slots: [] });
   }
 
   /** A lunch of leftovers gets its own dish instead. */
   async function cookInstead(s, slot) {
-    const id = await pickRecipe({ categories: ["food"], date: slot.date, meal: slot.meal });
+    const id = await pickRecipe({ categories: ["food"], date: slot.date, meal: slot.meal, filter: notSide });
     if (!id) return;
     const rest = s.slots.filter((x) => !(x.date === slot.date && x.meal === slot.meal));
-    if (await saveSession(s, { slots: rest })) call("/api/plan/session/save", { plan_id: D.plan.id, recipe_id: id, slots: [{ date: slot.date, meal: slot.meal }] });
+    if (await saveSession(s, { slots: rest }) &&
+        await call("/api/plan/session/save", { plan_id: D.plan.id, recipe_id: id, slots: [{ date: slot.date, meal: slot.meal }], ask_side: true })) {
+      const main = mainAt(id, slot);
+      if (main) askSide(main.id);
+    }
   }
 
   async function chooseFor(slot) {
     const cats = slot.meal === "breakfast" ? ["breakfast"] : ["food"];
-    const id = await pickRecipe({ categories: cats, date: slot.date, meal: slot.meal });
-    if (id) call("/api/plan/session/save", { plan_id: D.plan.id, recipe_id: id, slots: [{ date: slot.date, meal: slot.meal }] });
+    const id = await pickRecipe({ categories: cats, date: slot.date, meal: slot.meal, filter: notSide });
+    if (!id) return;
+    if (await call("/api/plan/session/save", { plan_id: D.plan.id, recipe_id: id, slots: [{ date: slot.date, meal: slot.meal }], ask_side: true })) {
+      const main = mainAt(id, slot);
+      if (main) askSide(main.id);
+    }
   }
 
   async function addExtra(kind) {
@@ -444,7 +500,10 @@
   }
 
   /** Recipe picker. Resolves with a recipe id (or {id, day} when withDay), or null. */
-  async function pickRecipe({ categories, date, meal, session, withDay }) {
+  const notSide = (r) => r.dish !== "side";
+  const isSide = (r) => r.category === "food" && r.dish === "side";
+
+  async function pickRecipe({ categories, date, meal, session, withDay, filter, title, cancelLabel, suggestLabel }) {
     let cands = {};
     try {
       const q = new URLSearchParams({ plan: D.plan.id });
@@ -454,7 +513,7 @@
       cands = Object.fromEntries((await api.get("/api/plan/candidates?" + q)).candidates.map((c) => [c.id, c]));
     } catch (e) { toast(e.message, true); return null; }
     return new Promise((resolve) => {
-      const list = Object.values(R).filter((r) => categories.includes(r.category));
+      const list = Object.values(R).filter((r) => categories.includes(r.category) && (!filter || filter(r)));
       const search = h("input", { type: "search", placeholder: L.both("search_recipes"), autocomplete: "off" });
       const onlyFit = h("input", { type: "checkbox", checked: true });
       const daySel = withDay ? h("select", {}, h("option", { value: "" }, L.tt("sometime")),
@@ -487,12 +546,14 @@
       onlyFit.onchange = draw;
       const dlg = h("dialog", { class: "picker" },
         h("form", { method: "dialog" },
-          h("h2", {}, L.t("pick_recipe"), date ? h("small", { class: "muted" }, " · ", dayLabel(date), meal ? [" ", mealName(meal)] : null) : null),
+          h("h2", {}, title || L.t("pick_recipe"), date ? h("small", { class: "muted" }, " · ", dayLabel(date), meal ? [" ", mealName(meal)] : null) : null),
           daySel ? h("label", { class: "field" }, L.t("cook_day"), daySel) : null,
           search,
           h("label", { class: "check" }, onlyFit, L.t("only_fitting", { inline: true })),
           box,
-          h("div", { class: "actions" }, h("button", { type: "button", onclick: () => dlg.close() }, L.t("cancel", { inline: true })))));
+          h("div", { class: "actions" },
+            h("button", { type: "button", onclick: () => dlg.close() }, cancelLabel || L.t("cancel", { inline: true })),
+            suggestLabel ? h("button", { type: "button", class: "primary", onclick: () => { result = "suggest"; dlg.close(); } }, "⟳ ", suggestLabel) : null)));
       dlg.addEventListener("close", () => { dlg.remove(); resolve(result); });
       document.body.append(dlg);
       draw();
@@ -507,7 +568,8 @@
     let recipeId = s.recipe_id;
     const name = h("div", { class: "pname" }, recipeName(s.recipe));
     const change = h("button", { type: "button", class: "small", onclick: async () => {
-      const id = await pickRecipe({ categories: [s.recipe.category], session: s.id, date: s.slots[0]?.date, meal: s.slots[0]?.meal });
+      const id = await pickRecipe({ categories: [s.recipe.category], session: s.id, date: s.slots[0]?.date, meal: s.slots[0]?.meal,
+        filter: s.recipe.category === "food" ? notSide : null });
       if (id) { recipeId = id; name.replaceChildren(recipeName(R[id])); }
     } }, L.t("change_recipe", { inline: true }));
     const scale = h("input", { type: "text", inputmode: "decimal", value: s.scale_set ? L.num(s.scale) : "", placeholder: `${L.num(s.scale)} (${L.tt("amount_hint").split(".")[0].toLowerCase()})` });
@@ -550,9 +612,13 @@
     dlg.querySelector("form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const slots = extra ? [] : boxes.map((b) => b.querySelector("input")).filter((cb) => cb.checked).map((cb) => cb.slot);
+      const changed = recipeId !== s.recipe_id && !s.side_of;
       const ok = await call("/api/plan/session/save", { id: s.id, recipe_id: recipeId, cook_date: cookSel.value || null, slots,
-        scale: scale.value.trim() || null, locked: true });
-      if (ok) dlg.close();
+        scale: scale.value.trim() || null, locked: true, ask_side: changed });
+      if (ok) {
+        dlg.close();
+        if (changed) askSide(s.id);
+      }
     });
     dlg.addEventListener("close", () => dlg.remove());
     document.body.append(dlg);

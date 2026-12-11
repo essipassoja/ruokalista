@@ -28,7 +28,8 @@ gets learned along the way. The full plan is in [PLAN.md](PLAN.md).
   wherever it fits best; **3.** the suggested week around them: the rules first (summer/winter, weekday/weekend food, food that
   spoils easily cooked at most N days after a shopping trip, at most one "not for kids" dish with Piltti for the
   toddler), then variety, favourites and nothing cooked in the last weeks. Every dinner's leftovers cover the next
-  lunch; amounts are scaled to who eats ("cook ×1.25"). Every dish can be changed (⇄ choose another, ⟳ another suggestion,
+  lunch; amounts are scaled to who eats ("cook ×1.25"). Mains that need a side dish (meatballs, chicken marinades…) get one, with variety; a side is never a
+  meal on its own and follows its main (same day, same meals, leftovers). Every dish can be changed (⇄ choose another, ⟳ another suggestion,
   a leftover lunch can get its own dish); lock, move, change which meals a dish
   covers, switch a day between weekday and weekend, add breakfasts, baking, drinks and preserving, and confirm the
   week. Fresh food cooked late in the week goes on an **extra run** list. Gaps and broken rules are shown, not hidden.
@@ -177,6 +178,7 @@ All JSON. Changes are `POST` with `Content-Type: application/json`.
 | `POST /api/plan/delete` | `{"id"}` |
 | `POST /api/plan/session/save` | add or change a dish: `{"id"?, "plan_id", "recipe_id", "cook_date", "slots": [{"date", "meal"}], "scale"?}` |
 | `POST /api/plan/session/lock`, `…/swap`, `…/delete` | `{"id", "locked"?}` |
+| `POST /api/plan/session/side` | `{"id"}`: suggest a side dish for a main (choose one with `session/save` and `"side_of"`) |
 | `GET /api/groceries?plan=N` | a plan's grocery list (default: the confirmed week we're shopping for) |
 | `POST /api/groceries/add` | `{"plan", "ingredient_id" \| "text_fi"/"text_en", "amount"?, "unit"?, "list": "main" \| "extra", "shop"?, "for"?: [member ids]}` |
 | `POST /api/groceries/remove`, `…/link` | an own item: `{"id"}`, `{"id", "ingredient_id"}` |

@@ -2,7 +2,7 @@
 (function () {
   const KEY = "ruokalista.recipeFilters";
   const SORTS = ["name", "last", "most", "longest"];
-  const st = Object.assign({ q: "", cat: "all", fav: false, day: "", season: "", main: "", fresh: false, kids: false, special: false, missing: false, sort: "name" },
+  const st = Object.assign({ q: "", cat: "all", fav: false, dish: "", day: "", season: "", main: "", fresh: false, kids: false, special: false, missing: false, sort: "name" },
     JSON.parse(sessionStorage.getItem(KEY) || "{}"));
   let V, recipes = [];
 
@@ -20,12 +20,13 @@
       h("button", { type: "button", class: st.cat === c.key ? "on" : "", "aria-pressed": String(st.cat === c.key),
         onclick: () => { st.cat = c.key; controls(); render(); } }, L.bi(c.fi, c.en, { inline: true }))));
     $("favBtn").setAttribute("aria-pressed", String(st.fav));
+    options($("fDish"), V.dishes, st.dish);
     options($("fDay"), V.day_types, st.day);
     options($("fSeason"), V.seasons, st.season);
     options($("fMain"), V.main_ingredients, st.main);
     $("fFresh").checked = st.fresh; $("fKids").checked = st.kids; $("fSpecial").checked = st.special; $("fMissing").checked = st.missing;
     $("sort").replaceChildren(...SORTS.map((k) => h("option", { value: k, selected: st.sort === k }, L.both("sort_" + k))));
-    const n = ["day", "season", "main"].filter((k) => st[k]).length + ["fresh", "kids", "special", "missing"].filter((k) => st[k]).length;
+    const n = ["dish", "day", "season", "main"].filter((k) => st[k]).length + ["fresh", "kids", "special", "missing"].filter((k) => st[k]).length;
     $("moreBtn").classList.toggle("on", n > 0);
   }
 
@@ -34,6 +35,7 @@
     for (const r of recipes) {
       if (st.cat !== "all" && r.category !== st.cat) continue;
       if (st.fav && !r.favourite) continue;
+      if (st.dish && (r.category !== "food" || r.dish !== st.dish)) continue;
       if (st.day && r.day_type !== st.day && r.day_type !== "either") continue;
       if (st.season && r.season !== st.season && r.season !== "any") continue;
       if (st.main && r.main_ingredient !== st.main) continue;
@@ -70,6 +72,7 @@
     const time = (r.prep_min || 0) + (r.cook_min || 0);
     const badges = h("div", { class: "badges" },
       r.category !== "food" ? h("span", { class: "badge" }, label(V, "categories", r.category, { inline: true })) : null,
+      r.category === "food" && r.dish !== "complete" ? h("span", { class: "badge dish" }, label(V, "dishes", r.dish, { inline: true })) : null,
       r.category === "food" && r.day_type !== "either" ? h("span", { class: "badge" }, label(V, "day_types", r.day_type, { inline: true })) : null,
       r.season !== "any" ? h("span", { class: "badge" }, label(V, "seasons", r.season, { inline: true })) : null,
       r.perishable ? h("span", { class: "badge fresh" }, "⏳ ", L.t("perishable", { inline: true })) : null,
@@ -122,9 +125,9 @@
       more.hidden = !more.hidden;
       $("moreBtn").setAttribute("aria-expanded", String(!more.hidden));
     };
-    if (["day", "season", "main", "fresh", "kids", "special", "missing"].some((k) => st[k])) $("more").hidden = false;
+    if (["dish", "day", "season", "main", "fresh", "kids", "special", "missing"].some((k) => st[k])) $("more").hidden = false;
     const bind = (id, key, prop = "value") => $(id).addEventListener("change", (e) => { st[key] = e.target[prop]; controls(); render(); });
-    bind("fDay", "day"); bind("fSeason", "season"); bind("fMain", "main");
+    bind("fDish", "dish"); bind("fDay", "day"); bind("fSeason", "season"); bind("fMain", "main");
     bind("fFresh", "fresh", "checked"); bind("fKids", "kids", "checked"); bind("fSpecial", "special", "checked"); bind("fMissing", "missing", "checked");
     bind("sort", "sort");
     L.onChange(() => { if (V) { controls(); render(); } });

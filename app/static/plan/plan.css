@@ -151,3 +151,15 @@ dialog.picker form { max-height: calc(90vh - 40px); grid-template-rows: auto aut
   .matrix .mrow { grid-template-columns: 52px minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
   .mcell .who { padding: 3px 8px; font-size: 13px; }
 }
+
+/* side dishes, under their main */
+.side { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 4px 0 0 10px; border-left: 2px solid var(--accent-soft); margin-top: 2px; }
+.side .slbl { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow-wrap: break-word; }
+.side .slbl a { color: var(--text); text-decoration: none; }
+.side .slbl a:hover { text-decoration: underline; }
+.side .slbl .badge { margin-left: 6px; }
+.side .sidebtns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-left: auto; }
+.side .sidebtns button.small.icon { min-width: 34px; min-height: 34px; }
+.side .warns { flex-basis: 100%; }
+.side.missing { border-left-color: color-mix(in srgb, var(--fresh) 60%, transparent); }
+.side.missing .slbl { color: var(--fresh); }

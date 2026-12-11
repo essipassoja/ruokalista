@@ -187,6 +187,9 @@ class App:
     def session_swap(self, _q, body):
         return self.planner.swap_session(body)
 
+    def session_side(self, _q, body):
+        return self.planner.add_side(body)
+
     # ---------------- the grocery list ----------------
     def grocery_list(self, q):
         return self.groceries.view(q["plan"][0] if q.get("plan") else None)
@@ -247,6 +250,7 @@ class App:
         "/api/plan/people": "plan_people", "/api/plan/specials": "plan_specials", "/api/plan/status": "plan_status", "/api/plan/day": "plan_day",
         "/api/plan/session/save": "session_save", "/api/plan/session/delete": "session_delete",
         "/api/plan/session/lock": "session_lock", "/api/plan/session/swap": "session_swap",
+        "/api/plan/session/side": "session_side",
         "/api/plan/holiday": "plan_holiday", "/api/photos/cover": "photo_cover", "/api/photos/delete": "photo_delete",
         "/api/groceries/add": "grocery_add", "/api/groceries/remove": "grocery_remove", "/api/groceries/link": "grocery_link",
         "/api/groceries/tick": "grocery_tick", "/api/groceries/untick": "grocery_untick",

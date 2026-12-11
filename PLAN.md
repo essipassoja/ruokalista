@@ -38,6 +38,7 @@ Same as [sahkovahti](https://github.com/essipassoja/sahkovahti):
 |---|---|
 | Name, description (FI + EN) | |
 | Category | **Food**, **Breakfast**, **Baked goods**, **Drink** or **Preserving** (garden harvest: pickles, jams, juices…) |
+| Kind of dish (food only) | **Complete meal** (default), **Main dish, needs a side**, or **Side dish** (mashed potatoes, pasta, rice, roast vegetables…), see 6 |
 | Day type (food only) | **Weekday**, **Weekend** or **Either** |
 | Season (food only) | **Summer**, **Winter** or **Any** |
 | Portions | how many adult portions the recipe as written makes |
@@ -188,9 +189,27 @@ changed (see "Editing the suggestion").
 2. Weekday-type recipes on weekday days, weekend-type recipes on weekend days, *Either* anywhere.
 3. A perishable session is cooked **at most N days after the shopping trip** its ingredients come from
    (setting, default 2: with a Saturday shop that is Sat, Sun, Mon).
-4. Baked goods, drinks, preserving, breakfasts and special food are never picked automatically (holiday baking, drinks and breakfasts are
+4. Baked goods, drinks, preserving, breakfasts, special food and side dishes are never picked automatically as a meal (holiday baking, drinks and breakfasts are
    the exceptions, see below).
 5. A recipe with a holiday label is only suggested during that holiday (it can still be added by hand at any time).
+
+### Side dishes
+Some saved recipes are only the main course (meatballs, a chicken marinade, a stew), so the side dish is decided in
+the plan, which also gives variety.
+- A side dish is never suggested as a dinner of its own, and isn't offered when choosing a dinner by hand.
+- A main that **needs a side** gets one when the week is suggested or a dish swapped (⟳): the side is cooked the same
+  day, covers the same meals (its leftovers go to lunch with the main), and is scaled for the same people.
+- A main **chosen by hand** (Choose, ⇄ Change the dish, the edit dialog, a leftover lunch cooked instead) asks
+  right away **"Choose a side dish"**: the side dishes that fit, **Suggest a side** to let the app pick, and
+  **Later** (or **Keep: …** when it had one already).
+- Sides follow the rules (season, weekday/weekend, fresh food) and prefer reheating ones when there are leftovers;
+  the same side again soon is less likely, but sides may repeat within a week and aren't held back by "not cooked
+  in the last N weeks".
+- In the planner a side shows under its main ("＋ Perunamuusi ×1.25") with its own ⟳ another side, ⇄ choose,
+  ✕ remove. A main without a side shows "No side dish" with **Suggest a side** and **Choose…**.
+- Moving the main, changing which meals it covers, or giving it leftovers moves the side too. Changing the main to a
+  complete meal drops the side; deleting the main deletes it. Locked mains keep their side when suggesting again.
+- The side's ingredients go on the grocery list like any dish's.
 
 ### Preferences it weighs
 - Not cooked in the last N weeks (default 3), using what we have cooked before

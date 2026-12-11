@@ -153,11 +153,11 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap:
 /* "What else?" after the menu */
 dialog.moredlg { width: min(680px, 96vw); }
 dialog.moredlg form { max-height: calc(92vh - 40px); overflow: auto; }
-.more { display: grid; gap: 10px; }
-.more h3 { font-size: 16px; margin: 8px 0 0; }
-.more .hint { margin: 0; }
-.more .pickrow { display: grid; gap: 6px; }
-.more .pickrow .whos { margin-left: 30px; }
+.whatelse { display: grid; gap: 10px; }
+.whatelse h3 { font-size: 16px; margin: 8px 0 0; }
+.whatelse .hint { margin: 0; }
+.whatelse .pickrow { display: grid; gap: 6px; }
+.whatelse .pickrow .whos { margin-left: 30px; }
 .shopgroup { border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px; }
 .shopgroup summary { cursor: pointer; font-weight: 600; padding: 4px 0; display: flex; gap: 8px; align-items: center; }
 .shopgroup .chips { padding: 6px 0 4px; }

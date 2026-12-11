@@ -233,6 +233,13 @@ MIGRATIONS = [
         PRIMARY KEY (plan_id, key)
     );
     """,
+    # 10: side dishes. A food recipe is a complete meal, a main dish that needs a side, or a side dish
+    #     (mashed potatoes, pasta, rice). A side is cooked with its main: side_of is the main's session,
+    #     and the side covers the same meals.
+    """
+    ALTER TABLE recipes ADD COLUMN dish TEXT NOT NULL DEFAULT 'complete';
+    ALTER TABLE sessions ADD COLUMN side_of INTEGER REFERENCES sessions(id) ON DELETE CASCADE;
+    """,
 ]
 
 

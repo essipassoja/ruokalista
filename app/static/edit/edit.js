@@ -5,7 +5,7 @@
   const recipeId = m ? Number(m[1]) : null;
   let V, ING = new Map();          // ingredient id -> ingredient
   let HOL = [];                    // holidays with their own food
-  let rec = { category: "food", day_type: "either", season: "any", main_ingredient: "" };
+  let rec = { category: "food", dish: "complete", day_type: "either", season: "any", main_ingredient: "" };
   let items = [], steps = [];      // the lines being edited
   let dirty = false;
 
@@ -20,6 +20,7 @@
   }
   function segs() {
     seg("category", V.categories, "category");
+    seg("dish", V.dishes, "dish");
     seg("day_type", V.day_types, "day_type");
     seg("season", V.seasons, "season");
     // planning details only for the categories they apply to
@@ -192,7 +193,7 @@
     return {
       id: recipeId,
       name_fi: val("name_fi"), name_en: val("name_en"), desc_fi: val("desc_fi"), desc_en: val("desc_en"),
-      category: rec.category, day_type: rec.day_type, season: rec.season,
+      category: rec.category, dish: rec.dish || "complete", day_type: rec.day_type, season: rec.season,
       main_ingredient: $("main_ingredient").value,
       portions: num(val("portions")), keeps_days: num(val("keeps_days")) ?? 0,
       reheats: $("reheats").checked, not_for_kids: $("not_for_kids").checked, special: $("special").checked, favourite: $("favourite").checked,

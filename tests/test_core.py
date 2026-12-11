@@ -447,6 +447,113 @@ class PlannerTest(unittest.TestCase):
         self.assertEqual(v["plan"]["status"], "confirmed")
 
 
+class SideDishTest(PlannerTest):
+    """Mains that need a side dish get one; side dishes are never a dinner on their own."""
+    test_frame = test_attendance_defaults = test_suggest_follows_the_rules = None
+    test_scale_kids_and_warnings = test_extra_run_and_swap_and_lock = test_people_and_day_type = test_history = None
+
+    def setUp(self):
+        super().setUp()
+        self.many()
+        self.sides = {self.recipe(n, dish="side") for n in ("Perunamuusi", "Pasta", "Riisi", "Uunijuurekset")}
+        self.mains = {self.recipe(f"Lihapullat {i}", dish="needs_side") for i in range(4)}
+
+    def plan(self, seed=0):
+        self.planner.rng.seed(seed)
+        v = self.planner.view_for(self.START)
+        if v["plan"]:
+            self.planner.delete(v["plan"]["id"])
+        return self.planner.create({"start": self.START.isoformat()})["plan"]
+
+    def check_sides(self, plan):
+        by = {x["id"]: x for x in plan["sessions"]}
+        for x in plan["sessions"]:
+            if x["recipe_id"] in self.sides:
+                self.assertIsNotNone(x["side_of"], x["recipe"]["name_fi"])        # never a dinner of its own
+                main = by[x["side_of"]]
+                self.assertEqual((x["slots"], x["cook_date"]), (main["slots"], main["cook_date"]))
+            if x["recipe"]["dish"] == "needs_side":
+                self.assertEqual(sum(1 for y in plan["sessions"] if y["side_of"] == x["id"]), 1, x["recipe"]["name_fi"])
+                self.assertFalse(x["needs_side"])
+            if x["recipe"]["dish"] == "complete":
+                self.assertFalse(any(y["side_of"] == x["id"] for y in plan["sessions"]))
+
+    def test_suggested_mains_get_sides(self):
+        used = set()
+        for seed in range(12):
+            plan = self.plan(seed)
+            self.assertEqual(plan["warnings"], [])
+            self.check_sides(plan)
+            used |= {x["recipe_id"] for x in plan["sessions"] if x["side_of"]}
+        self.assertGreater(len(used), 2)                                     # some variety
+
+    def test_side_follows_its_main(self):
+        plan = self.plan()
+        main = next(x for x in plan["sessions"] if x["recipe_id"] in self.mains)
+        # moved to cover only its dinner: the side follows
+        v = self.planner.save_session({"id": main["id"], "recipe_id": main["recipe_id"], "slots": main["slots"][:1]})
+        self.check_sides(v["plan"])
+        # changed to a complete meal: the side goes; back to one that needs a side: a side comes
+        other = self.recipe("Kokonainen", dish="complete")
+        v = self.planner.save_session({"id": main["id"], "recipe_id": other, "slots": main["slots"][:1]})
+        self.assertFalse(any(x["side_of"] == main["id"] for x in v["plan"]["sessions"]))
+        free = next(m for m in self.mains if m not in {x["recipe_id"] for x in v["plan"]["sessions"]})
+        v = self.planner.save_session({"id": main["id"], "recipe_id": free, "slots": main["slots"][:1]})
+        self.check_sides(v["plan"])
+        # deleting the main takes its side
+        side = next(x for x in v["plan"]["sessions"] if x["side_of"] == main["id"])
+        v = self.planner.delete_session({"id": main["id"]})
+        self.assertNotIn(side["id"], {x["id"] for x in v["plan"]["sessions"]})
+
+    def test_choose_swap_and_suggest_a_side(self):
+        plan = self.plan()
+        main = next(x for x in plan["sessions"] if x["recipe_id"] in self.mains)
+        side = next(x for x in plan["sessions"] if x["side_of"] == main["id"])
+        v = self.planner.swap_session({"id": side["id"]})
+        new = next(x for x in v["plan"]["sessions"] if x["id"] == side["id"])
+        self.assertIn(new["recipe_id"], self.sides - {side["recipe_id"]})
+        self.planner.delete_session({"id": side["id"]})
+        v = self.planner.view(plan["id"])
+        self.assertTrue(next(x for x in v["plan"]["sessions"] if x["id"] == main["id"])["needs_side"])
+        # chosen by hand: the same meals as the main whatever was sent
+        pasta = next(r for r in self.sides if self.store.recipe(r)["name_fi"] == "Pasta")
+        v = self.planner.save_session({"plan_id": plan["id"], "recipe_id": pasta, "side_of": main["id"], "slots": []})
+        self.check_sides(v["plan"])
+        self.planner.delete_session({"id": next(x["id"] for x in v["plan"]["sessions"] if x["side_of"] == main["id"])})
+        v = self.planner.add_side({"id": main["id"]})
+        self.check_sides(v["plan"])
+        # suggesting again keeps a locked main with its side
+        self.planner.lock_session({"id": main["id"], "locked": True})
+        before = next(x["recipe_id"] for x in self.planner.view(plan["id"])["plan"]["sessions"] if x["side_of"] == main["id"])
+        v = self.planner.suggest(plan["id"])
+        self.assertEqual(next(x["recipe_id"] for x in v["plan"]["sessions"] if x["side_of"] == main["id"]), before)
+        self.check_sides(v["plan"])
+        with self.assertRaises(ValueError):
+            self.planner.save_session({"plan_id": plan["id"], "recipe_id": pasta, "side_of": 99999})
+
+    def test_chosen_by_hand_asks_for_the_side(self):
+        """A main chosen by hand gets no side of its own: the page asks which one (ask_side)."""
+        plan = self.plan()
+        x = next(s for s in plan["sessions"] if s["recipe"]["dish"] == "complete" and not s["side_of"] and s["slots"])
+        main = next(m for m in self.mains if m not in {s["recipe_id"] for s in plan["sessions"]})
+        v = self.planner.save_session({"id": x["id"], "recipe_id": main, "slots": x["slots"], "ask_side": True})
+        y = next(s for s in v["plan"]["sessions"] if s["id"] == x["id"])
+        self.assertTrue(y["needs_side"])
+        v = self.planner.save_session({"plan_id": plan["id"], "recipe_id": next(iter(self.sides)), "side_of": x["id"], "slots": []})
+        self.check_sides(v["plan"])
+
+    def test_no_side_dishes_yet(self):
+        with self.store.db.tx() as c:
+            c.execute("UPDATE recipes SET dish='complete' WHERE dish='side'")
+        plan = self.plan()
+        self.assertTrue(any(x["needs_side"] for x in plan["sessions"]) or
+                        not any(x["recipe"]["dish"] == "needs_side" for x in plan["sessions"]))
+        main = next((x for x in plan["sessions"] if x["needs_side"]), None)
+        if main:
+            with self.assertRaises(ValueError):
+                self.planner.add_side({"id": main["id"]})
+
+
 class HolidayFoodTest(PlannerTest):
     """Christmas 2026: 24.–26.12. is Thursday to Saturday, in the period that starts on Saturday 19.12."""
     XMAS = date(2026, 12, 19)

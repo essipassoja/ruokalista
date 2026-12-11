@@ -25,3 +25,4 @@
 .next .day { margin: 0; display: grid; gap: 6px; align-content: start; }
 .next .meal-row { grid-template-columns: 90px minmax(0, 1fr); padding: 5px 0; }
 .links { justify-content: center; }
+.dish.side { padding-left: 14px; } .dish.side > a { font-weight: 500; } .dish.side .lbl { color: var(--muted); }

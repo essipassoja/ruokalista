@@ -154,6 +154,7 @@
     const time = (key, min) => (min ? h("span", { class: "badge" }, L.t(key, { inline: true }), ` ${min} min`) : null);
     $("badges").replaceChildren(...[
       h("span", { class: "badge" }, label(V, "categories", R.category, { inline: true })),
+      R.category === "food" && R.dish !== "complete" ? h("span", { class: "badge dish" }, label(V, "dishes", R.dish, { inline: true })) : null,
       R.category === "food" && R.day_type !== "either" ? h("span", { class: "badge" }, label(V, "day_types", R.day_type, { inline: true })) : null,
       R.season !== "any" ? h("span", { class: "badge" }, label(V, "seasons", R.season, { inline: true })) : null,
       R.main_ingredient ? h("span", { class: "badge" }, label(V, "main_ingredients", R.main_ingredient, { inline: true })) : null,
