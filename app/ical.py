@@ -285,46 +285,74 @@ def expand(events: list[dict], day0: date, day1: date, local: ZoneInfo) -> list[
     return out
 
 
+FIRST_WAIT = 5.0            # seconds a request waits for a calendar never read before
+
+
 class CalendarSource:
-    """Fetches each calendar address on demand, at most every 15 minutes; keeps the last good copy."""
+    """Each calendar address read at most every 15 minutes, in the background: a request is answered
+    from the last good copy straight away and never waits for Google. Only a calendar never read
+    yet (just after the app starts, or a new address) is waited for, a few seconds at most."""
 
     def __init__(self, tz: ZoneInfo):
         self.tz = tz
-        self._lock = threading.Lock()
-        self._cache: dict[str, dict] = {}     # url → {"next": t, "name": .., "events": [...], "error": ..}
+        self._lock = threading.Lock()           # guards _cache and _busy, never held while fetching
+        self._cache: dict[str, dict] = {}       # url → {"next": t, "name": .., "events": [...], "error": ..}
+        self._busy: dict[str, threading.Thread] = {}
 
-    def _fetch(self, url: str) -> None:
-        c = self._cache.setdefault(url, {"next": 0.0, "name": None, "events": None, "error": None})
-        if time.time() < c["next"]:
-            return
+    @staticmethod
+    def _read(url: str) -> tuple[str | None, list[dict]]:
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            body = resp.read(MAX_BYTES + 1)
+        if len(body) > MAX_BYTES:
+            raise ValueError("calendar is too big")
+        if not body.removeprefix(b"\xef\xbb\xbf").lstrip().startswith(b"BEGIN:VCALENDAR"):
+            raise ValueError("that address didn't return a calendar (.ics)")
+        return parse(body.decode("utf-8-sig", "replace"))
+
+    def _refresh(self, url: str) -> None:
+        """Runs in its own thread: read the calendar and keep it (or the error, with the old copy)."""
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                body = resp.read(MAX_BYTES + 1)
-            if len(body) > MAX_BYTES:
-                raise ValueError("calendar is too big")
-            if not body.removeprefix(b"\xef\xbb\xbf").lstrip().startswith(b"BEGIN:VCALENDAR"):
-                raise ValueError("that address didn't return a calendar (.ics)")
-            name, events = parse(body.decode("utf-8-sig", "replace"))
-            c.update(next=time.time() + TTL, name=name, events=events, error=None)
+            name, events = self._read(url)
+            update = {"next": time.time() + TTL, "name": name, "events": events, "error": None}
         except Exception as e:
             # the message must not contain the secret address
             msg = f"HTTP {e.code}" if hasattr(e, "code") else getattr(e, "reason", None) or e
             log.warning("calendar %s fetch failed: %s", url.split("/")[2], msg)
-            c.update(next=time.time() + 300, error=str(msg))
-
-    def events(self, urls: list[str], day0: date, day1: date) -> tuple[list[dict], list[dict]]:
-        """(status of each calendar, events on the days day0..day1)."""
-        cals, events = [], []
+            update = {"next": time.time() + 300, "error": str(msg)}
         with self._lock:
-            for k, url in enumerate(urls):
-                self._fetch(url)
-                c = self._cache[url]
-                cals.append({"name": c["name"] or f"{k + 1}", "error": c["error"],
-                             "events": None if c["events"] is None else len(c["events"])})
-                if c["events"]:
-                    events += [{**e, "calendar": k} for e in expand(c["events"], day0, day1, self.tz)]
+            if url in self._cache:
+                self._cache[url].update(update)
+            self._busy.pop(url, None)
+
+    def refresh(self, urls: list[str]) -> list[threading.Thread]:
+        """Start reading the calendars that are due, in the background; the threads of ones never read."""
+        first = []
+        with self._lock:
             for url in list(self._cache):           # forget addresses no longer in the settings
                 if url not in urls:
                     del self._cache[url]
+            for url in urls:
+                c = self._cache.setdefault(url, {"next": 0.0, "name": None, "events": None, "error": None})
+                if url not in self._busy and time.time() >= c["next"]:
+                    t = threading.Thread(target=self._refresh, args=(url,), name="calendar", daemon=True)
+                    self._busy[url] = t
+                    t.start()
+                if c["events"] is None and c["error"] is None and url in self._busy:
+                    first.append(self._busy[url])
+        return first
+
+    def events(self, urls: list[str], day0: date, day1: date) -> tuple[list[dict], list[dict]]:
+        """(status of each calendar, events on the days day0..day1)."""
+        until = time.monotonic() + FIRST_WAIT
+        for t in self.refresh(urls):
+            t.join(max(0.0, until - time.monotonic()))
+        cals, events = [], []
+        with self._lock:
+            copies = [dict(self._cache[url]) for url in urls]
+        for k, c in enumerate(copies):
+            cals.append({"name": c["name"] or f"{k + 1}", "error": c["error"],
+                         "events": None if c["events"] is None else len(c["events"])})
+            if c["events"]:
+                events += [{**e, "calendar": k} for e in expand(c["events"], day0, day1, self.tz)]
         return cals, events

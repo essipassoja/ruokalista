@@ -222,7 +222,8 @@ class Groceries:
             out.append(ln)
         return pv, out
 
-    def view(self, plan_id=None) -> dict:
+    def view(self, plan_id=None, built: tuple[dict, list[dict]] | None = None) -> dict:
+        """built: what lines() just gave, changed to match the change just saved (saves making it again)."""
         if plan_id in (None, ""):
             plan_id = self.default_plan()
         confirmed = self.db.query("SELECT id, start, shop_day, status FROM plans WHERE status='confirmed' ORDER BY start")
@@ -231,7 +232,7 @@ class Groceries:
         if plan_id is None:
             draft = self.db.query("SELECT start FROM plans WHERE status='draft' ORDER BY start DESC LIMIT 1")
             return {**base, "plan": None, "draft": draft[0]["start"] if draft else None}
-        pv, lines = self.lines(plan_id)
+        pv, lines = built or self.lines(plan_id)
         fr = pv["frame"]
         own = self.db.query("SELECT text_fi, text_en, max(id) AS last FROM grocery_items WHERE ingredient_id IS NULL "
                             "GROUP BY lower(text_fi), lower(text_en) ORDER BY last DESC LIMIT 100")
@@ -314,7 +315,7 @@ class Groceries:
         """A line moved to another of its shops (meat from the butcher this week)."""
         p = self._plan_row(d.get("plan"))
         shop = _id(d.get("shop"), "shop")
-        _, lines = self.lines(p["id"])
+        pv, lines = self.lines(p["id"])
         ln = next((x for x in lines if x["key"] == d.get("key")), None)
         if ln is None:
             raise ValueError("Riviä ei ole enää listalla / The line is no longer on the list")
@@ -323,7 +324,8 @@ class Groceries:
         with self.db.tx() as c:
             c.execute("INSERT INTO grocery_shop_choice(plan_id, key, shop_id) VALUES(?,?,?) ON CONFLICT(plan_id, key) "
                       "DO UPDATE SET shop_id=excluded.shop_id", (p["id"], ln["key"], shop))
-        return self.view(p["id"])
+        ln["shop"] = shop
+        return self.view(p["id"], built=(pv, lines))
 
     def usual(self, plan_id) -> list[dict]:
         """Things we've bought on two or more earlier lists without them being regular items, with how
@@ -414,7 +416,7 @@ class Groceries:
     def tick(self, d: dict) -> dict:
         p = self._plan_row(d.get("plan"))
         key = d.get("key")
-        _, lines = self.lines(p["id"])
+        pv, lines = self.lines(p["id"])
         ln = next((x for x in lines if x["key"] == key), None)
         if ln is None:
             raise ValueError("Riviä ei ole enää listalla / The line is no longer on the list")
@@ -424,7 +426,8 @@ class Groceries:
                           "DO UPDATE SET amounts=excluded.amounts", (p["id"], key, json.dumps(ln["amounts"])))
             else:
                 c.execute("DELETE FROM grocery_ticks WHERE plan_id=? AND key=?", (p["id"], key))
-        return self.view(p["id"])
+        ln["ticked"], ln["was"] = bool(d.get("ticked")), None
+        return self.view(p["id"], built=(pv, lines))
 
     def clear_ticks(self, d: dict) -> dict:
         p = self._plan_row(d.get("plan"))

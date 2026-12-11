@@ -59,6 +59,22 @@ def en_date(d: date) -> str:
            f"{['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.month - 1]}"
 
 
+def _new_session(c, plan_id: int, recipe_id: int, cook, slots, **cols) -> int:
+    """A new session and its meals, inside the caller's transaction. cols: locked, holiday, scale, side_of."""
+    names = ["plan_id", "recipe_id", "cook_date", *cols]
+    sid = c.execute(f"INSERT INTO sessions({', '.join(names)}) VALUES({', '.join('?' * len(names))})",
+                    (plan_id, recipe_id, cook, *cols.values())).lastrowid
+    _set_slots(c, sid, slots, new=True)
+    return sid
+
+
+def _set_slots(c, sid: int, slots, new=False) -> None:
+    """The meals a session covers, replacing the ones it had."""
+    if not new:
+        c.execute("DELETE FROM session_slots WHERE session_id=?", (sid,))
+    c.executemany("INSERT INTO session_slots(session_id, date, meal) VALUES(?,?,?)", [(sid, d, m) for d, m in slots])
+
+
 class Planner:
     def __init__(self, db: DB, store: Store, settings: Settings, rng: random.Random | None = None):
         self.db, self.store, self.settings = db, store, settings
@@ -515,10 +531,7 @@ class Planner:
 
     def _insert_holiday(self, plan_id, recipe_id, key, cook, slots) -> int:
         with self.db.tx() as c:
-            sid = c.execute("INSERT INTO sessions(plan_id, recipe_id, cook_date, locked, holiday) VALUES(?,?,?,1,?)",
-                            (plan_id, recipe_id, cook, key)).lastrowid
-            c.executemany("INSERT INTO session_slots(session_id, date, meal) VALUES(?,?,?)", [(sid, d, m) for d, m in slots])
-        return sid
+            return _new_session(c, plan_id, recipe_id, cook, slots, locked=1, holiday=key)
 
     def holiday_dish(self, body: dict) -> dict:
         """Tick a holiday dish on or off: {"plan_id", "holiday", "recipe_id", "on"}."""
@@ -615,7 +628,8 @@ class Planner:
             old = [x["id"] for x in ctx["sessions"] if (day, "dinner") in x["slots"]]
             slots = [(day, "dinner")]
             nxt = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
-            if (nxt, "lunch") in all_slots and (nxt, "lunch") not in fixed and self._eaters(ctx, nxt, "lunch")                     and r["reheats"] and r["keeps_days"] >= 1:
+            if (nxt, "lunch") in all_slots and (nxt, "lunch") not in fixed and self._eaters(ctx, nxt, "lunch") \
+                    and r["reheats"] and r["keeps_days"] >= 1:
                 slots.append((nxt, "lunch"))
             with self.db.tx() as c:
                 if old:
@@ -623,10 +637,7 @@ class Planner:
                 if len(slots) > 1:          # its leftovers take the next lunch from a suggestion's
                     c.execute("DELETE FROM session_slots WHERE date=? AND meal='lunch' AND session_id IN "
                               "(SELECT id FROM sessions WHERE plan_id=? AND locked=0 AND holiday IS NULL)", (nxt, plan_id))
-                sid = c.execute("INSERT INTO sessions(plan_id, recipe_id, cook_date, locked) VALUES(?,?,?,1)",
-                                (plan_id, r["id"], day)).lastrowid
-                c.executemany("INSERT INTO session_slots(session_id, date, meal) VALUES(?,?,?)",
-                              [(sid, d, m) for d, m in slots])
+                sid = _new_session(c, plan_id, r["id"], day, slots, locked=1)
             self._tidy_sides(plan_id, add_for=[sid])
 
     def delete(self, plan_id) -> dict:
@@ -730,11 +741,9 @@ class Planner:
             if sid:
                 c.execute("UPDATE sessions SET recipe_id=?, cook_date=?, locked=?, scale=? WHERE id=?",
                           (r["id"], cook, int(locked), scale, sid))
-                c.execute("DELETE FROM session_slots WHERE session_id=?", (sid,))
+                _set_slots(c, sid, slots)
             else:
-                sid = c.execute("INSERT INTO sessions(plan_id, recipe_id, cook_date, locked, scale, side_of) VALUES(?,?,?,?,?,?)",
-                                (plan_id, r["id"], cook, int(locked), scale, side_of)).lastrowid
-            c.executemany("INSERT INTO session_slots(session_id, date, meal) VALUES(?,?,?)", [(sid, d, m) for d, m in slots])
+                sid = _new_session(c, plan_id, r["id"], cook, slots, locked=int(locked), scale=scale, side_of=side_of)
         if new and r["category"] == "food" and not side_of:
             self._fill_lunches(plan_id, back_days=(1,), only=sid)   # a new dinner feeds the next day's lunch
         # its side dish follows (or goes, or a new main that needs one gets one, unless the page asks
@@ -840,10 +849,7 @@ class Planner:
 
     def _insert(self, plan_id, recipe_id, cook, slots) -> int:
         with self.db.tx() as c:
-            sid = c.execute("INSERT INTO sessions(plan_id, recipe_id, cook_date) VALUES(?,?,?)",
-                            (plan_id, recipe_id, cook)).lastrowid
-            c.executemany("INSERT INTO session_slots(session_id, date, meal) VALUES(?,?,?)", [(sid, d, m) for d, m in slots])
-        return sid
+            return _new_session(c, plan_id, recipe_id, cook, slots)
 
     def _fill_lunches(self, plan_id, back_days=(1, 2), only=None):
         """Every lunch someone is home for gets leftovers from the dinner before, or the one before
@@ -884,10 +890,7 @@ class Planner:
         if not r:
             return None
         with self.db.tx() as c:
-            sid = c.execute("INSERT INTO sessions(plan_id, recipe_id, cook_date, side_of) VALUES(?,?,?,?)",
-                            (ctx["plan"]["id"], r["id"], main["cook_date"], main["id"])).lastrowid
-            c.executemany("INSERT INTO session_slots(session_id, date, meal) VALUES(?,?,?)",
-                          [(sid, d, m) for d, m in main["slots"]])
+            sid = _new_session(c, ctx["plan"]["id"], r["id"], main["cook_date"], main["slots"], side_of=main["id"])
         x = {"id": sid, "recipe_id": r["id"], "cook_date": main["cook_date"], "locked": False, "scale": None,
              "holiday": None, "side_of": main["id"], "slots": list(main["slots"])}
         ctx["sessions"].append(x)
@@ -908,9 +911,7 @@ class Planner:
                     ctx["sessions"].remove(x)
                 elif x["slots"] != main["slots"] or x["cook_date"] != main["cook_date"]:
                     c.execute("UPDATE sessions SET cook_date=? WHERE id=?", (main["cook_date"], x["id"]))
-                    c.execute("DELETE FROM session_slots WHERE session_id=?", (x["id"],))
-                    c.executemany("INSERT INTO session_slots(session_id, date, meal) VALUES(?,?,?)",
-                                  [(x["id"], d, m) for d, m in main["slots"]])
+                    _set_slots(c, x["id"], main["slots"])
                     x["slots"], x["cook_date"] = list(main["slots"]), main["cook_date"]
         for mid in add_for:
             main = by.get(mid)

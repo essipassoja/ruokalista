@@ -1,8 +1,8 @@
 // Service worker: makes the app installable and lets it open without a connection, e.g. in the
-// shop with a weak signal. Everything is network first; the cached copy is used only when the Pi
-// can't be reached. Recipe data is cached too, so recipes opened before can be read offline
+// shop with a weak signal. Everything is network first; the cached copy is used when the Pi can't
+// be reached (or, for the app's own files, is slow to answer: see SLOW_MS). Recipe data is cached too, so recipes opened before can be read offline
 // (pages then show "App not reachable"). Changes are never cached: they need the Pi.
-const CACHE = "ruokalista-v12";
+const CACHE = "ruokalista-v13";
 const SHELL = [
   "/", "/recipes", "/recipes/new", "/ingredients", "/settings", "/plan", "/groceries",
   "/static/recipe/index.html", "/static/edit/index.html",
@@ -45,16 +45,32 @@ async function fromCache(req, url) {
   return Response.error();
 }
 
+// The app's own files (pages, scripts, styles) are taken from the cache if the network hasn't
+// answered in this time: with a weak signal the app opens at once, and the new copy is saved for
+// next time. Data (/api/) always waits for the Pi, so the shopping list never shows old ticks.
+const SLOW_MS = 2500;
+
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
-  if (url.pathname.startsWith("/api/") && !CACHED_API.includes(url.pathname)) return;
-  e.respondWith(
-    fetch(e.request)
-      .then((r) => {
-        if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
-        return r;
-      })
-      .catch(() => fromCache(e.request, url))
-  );
+  const isApi = url.pathname.startsWith("/api/");
+  if (isApi && !CACHED_API.includes(url.pathname)) return;
+  const net = fetch(e.request).then((r) => {
+    if (r.ok) { const copy = r.clone(); return caches.open(CACHE).then((c) => c.put(e.request, copy)).then(() => r, () => r); }
+    return r;
+  });
+  e.waitUntil(net.catch(() => {}));          // the cache is updated even if the old copy was shown
+  const fallback = () => fromCache(e.request, url);
+  if (isApi) {
+    e.respondWith(net.catch(fallback));
+    return;
+  }
+  e.respondWith(new Promise((resolve) => {
+    let done = false;
+    const answer = (r) => { if (!done) { done = true; resolve(r); } };
+    net.then(answer, () => fallback().then(answer));
+    setTimeout(async () => {
+      if (!done && await caches.match(e.request)) answer(await fallback());
+    }, SLOW_MS);
+  }));
 });

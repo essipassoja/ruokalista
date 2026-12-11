@@ -2,7 +2,6 @@
 // order we walk through the store, then the other shops (butcher, pharmacy, clothes shop…). Both of us can tick items at the same time: the list is read again every
 // few seconds while it's open. Lines from recipes follow the plan; we add regular and own items here.
 (function () {
-  const WD = { fi: ["su", "ma", "ti", "ke", "to", "pe", "la"], en: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] };
   const HIDE = "ruokalista.hideTicked";
   const SHOP = "ruokalista.shopFilter";
   const POLL_MS = 5000;
@@ -12,12 +11,7 @@
   let arranging = false, busy = 0, lastJson = "";
 
   // ---------------- small helpers ----------------
-  const dd = (iso) => new Date(iso + "T12:00:00");
-  function dayLabel(iso) {
-    const d = dd(iso);
-    return L.main === "fi" ? `${WD.fi[d.getDay()]} ${d.getDate()}.${d.getMonth() + 1}.`
-      : `${WD.en[d.getDay()]} ${d.getDate()} ${d.toLocaleString("en-GB", { month: "short" })}`;
-  }
+  const dayLabel = (iso) => L.day(iso);
   const amountsText = (as) => as.map((a) => `${L.num(a.amount)} ${unitText(V, a.unit)}`.trim()).join(" + ");
   // in packages when the dictionary knows the size: "2 × 400 g", with what the recipes need beside it
   const amountsView = (as) => as.map((a, i) => h("span", { class: "a" }, i ? " + " : "",

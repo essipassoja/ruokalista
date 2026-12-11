@@ -2,7 +2,6 @@
 // day by day, where any meal can be changed.
 // Every change goes to the server, which sends the whole plan back; this page only draws it.
 (function () {
-  const WD = { fi: ["su", "ma", "ti", "ke", "to", "pe", "la"], en: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] };
   const EXTRAS = ["baked", "drink", "preserve"];
   let D = null, V = null, R = {};          // the plan view, vocab, recipes by id
   let people = null, guests = null;        // being edited on the "who eats" panel
@@ -12,12 +11,7 @@
 
   // ---------------- small helpers ----------------
   const dd = (iso) => new Date(iso + "T12:00:00");
-  function dayLabel(iso, long = false) {
-    const d = dd(iso);
-    const fi = `${WD.fi[d.getDay()]} ${d.getDate()}.${d.getMonth() + 1}.`;
-    const en = `${WD.en[d.getDay()]} ${d.getDate()} ${d.toLocaleString("en-GB", { month: "short" })}`;
-    return long ? L.bi(fi, en, { inline: true }) : (L.main === "fi" ? fi : en);
-  }
+  const dayLabel = L.day;
   const mealName = (m, inline = true) => L.t("meal_" + m, { inline });
   const recipeName = (r, opts) => L.bi(r.name_fi, r.name_en, opts);
   const sessionById = (id) => D.plan.sessions.find((s) => s.id === id);

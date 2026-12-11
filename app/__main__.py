@@ -35,7 +35,9 @@ def main():
     added = load_seed_recipes(db, store, Path(cfg.db_path).parent / "seed_recipes.json")
     if added:
         logging.info("%d recipes added from seed_recipes.json", added)
-    httpd = make_server(App(cfg, store, Settings(db, cfg.tz)))
+    settings = Settings(db, cfg.tz)
+    settings.warm_calendar()            # read the calendars while the server starts
+    httpd = make_server(App(cfg, store, settings))
     # systemd stops the service with SIGTERM: exit cleanly so the database is closed properly
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     logging.info("ruokalista on http://%s:%d", cfg.host, cfg.port)

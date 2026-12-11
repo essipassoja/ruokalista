@@ -473,8 +473,17 @@ const L = (() => {
   /** Number in the main language's style: 1,5 in Finnish, 1.5 in English. */
   const num = (x, digits = 2) => new Intl.NumberFormat(main === "fi" ? "fi-FI" : "en-GB", { maximumFractionDigits: digits }).format(x);
 
+  /** A day as "ma 12.1." / "Mon 12 Jan"; both: an element with both languages. */
+  const WD = { fi: ["su", "ma", "ti", "ke", "to", "pe", "la"], en: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] };
+  function day(iso, both = false) {
+    const d = new Date(iso + "T12:00:00");
+    const fi = `${WD.fi[d.getDay()]} ${d.getDate()}.${d.getMonth() + 1}.`;
+    const en = `${WD.en[d.getDay()]} ${d.getDate()} ${d.toLocaleString("en-GB", { month: "short" })}`;
+    return both ? bi(fi, en, { inline: true }) : text(fi, en);
+  }
+
   return {
-    get main() { return main; }, chosen, other, text, bi, t, tt, both, fill, set, num,
+    get main() { return main; }, chosen, other, text, bi, t, tt, both, fill, set, num, day,
     onChange: (fn) => listeners.push(fn),
     toggle: () => set(other()),
   };

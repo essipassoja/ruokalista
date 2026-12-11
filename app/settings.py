@@ -151,6 +151,13 @@ class Settings:
     def today(self) -> date:
         return datetime.now(self.tz).date()
 
+    def warm_calendar(self) -> None:
+        """Start reading the calendars in the background, so the first page needn't wait for them."""
+        s = self.values()
+        urls = s["calendar_urls"].split("\n") if s["calendar_urls"] else []
+        if urls and hasattr(self.calendar, "refresh"):
+            self.calendar.refresh(urls)
+
     # ---------------- reading ----------------
     def values(self) -> dict:
         raw = self.db.get_meta(KEY)

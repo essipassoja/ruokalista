@@ -223,6 +223,39 @@ class HolidayTest(unittest.TestCase):
         self.assertEqual({k: d for d, k in public_holidays(2027)}["all_saints"], date(2027, 11, 6))
 
 
+class CalendarSourceTest(unittest.TestCase):
+    """A slow calendar must not hold up the pages: they get the last copy while a new one is read."""
+
+    def test_old_copy_while_reading(self):
+        import time
+        from zoneinfo import ZoneInfo
+        from app.ical import CalendarSource
+        gate, reads = threading.Event(), []
+
+        class Slow(CalendarSource):
+            def _read(self, url):
+                reads.append(url)
+                if len(reads) > 1:
+                    gate.wait(5)
+                return f"v{len(reads)}", []
+
+        cal, urls, d = Slow(ZoneInfo("Europe/Helsinki")), ["https://x/a.ics"], date(2027, 1, 11)
+        cals, _ = cal.events(urls, d, d)              # never read before: waits for it
+        self.assertEqual(cals[0]["name"], "v1")
+        cal._cache[urls[0]]["next"] = 0               # 15 minutes later
+        t = time.perf_counter()
+        cals, _ = cal.events(urls, d, d)
+        self.assertLess(time.perf_counter() - t, 0.5)  # answered at once, from the old copy
+        self.assertEqual(cals[0]["name"], "v1")
+        cal.events(urls, d, d)                         # still reading: no second download
+        self.assertEqual(len(reads), 2)
+        reading = cal._busy.get(urls[0])
+        gate.set()
+        if reading:
+            reading.join(5)
+        self.assertEqual(cal.events(urls, d, d)[0][0]["name"], "v2")
+
+
 class SettingsTest(unittest.TestCase):
     def setUp(self):
         from zoneinfo import ZoneInfo

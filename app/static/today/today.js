@@ -1,14 +1,8 @@
 // Today: lunch and dinner from the weekly menu, what to cook today (also ahead for a later day), and
 // the next days below. A dish opens in the cooking view, scaled to the amount the menu says.
 (function () {
-  const WD = { fi: ["su", "ma", "ti", "ke", "to", "pe", "la"], en: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] };
   let D = null, V = null;
-  const dd = (iso) => new Date(iso + "T12:00:00");
-  function dayLabel(iso) {
-    const d = dd(iso);
-    return L.main === "fi" ? `${WD.fi[d.getDay()]} ${d.getDate()}.${d.getMonth() + 1}.`
-      : `${WD.en[d.getDay()]} ${d.getDate()} ${d.toLocaleString("en-GB", { month: "short" })}`;
-  }
+  const dayLabel = (iso) => L.day(iso);
   const cookLink = (x) => `/recipes/${x.recipe_id}` + (x.scale && x.scale !== 1 ? `?scale=${x.scale}` : "");
 
   function dish(x, big) {
