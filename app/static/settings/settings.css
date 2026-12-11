@@ -87,3 +87,7 @@
 .hol-day .dd { width: 90px; font-size: 14px; color: var(--text-2); }
 .hol-day button.small { min-height: 32px; font-size: 13px; color: var(--text-2); }
 .hol-day button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); font-weight: 600; }
+.shops { display: grid; gap: 8px; margin-bottom: 10px; }
+.shop-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.shop-row input { width: 100%; }
+@media (max-width: 560px) { .shop-row { grid-template-columns: 1fr 1fr; } .shop-row .rowbtns { grid-column: 1 / -1; justify-content: flex-end; } }

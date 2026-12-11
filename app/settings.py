@@ -41,7 +41,7 @@ DEFAULTS = {
     "calendar_words": "loma, vapaa, holiday",   # all-day events with these words are days off
     "section_order": [s[0] for s in vocab.SECTIONS],
 }
-MAX_MEMBERS, MAX_PERIODS = 12, 40
+MAX_MEMBERS, MAX_PERIODS, MAX_SHOPS = 12, 40, 30
 DEFAULT_LUNCH = "1111111"   # Mon..Sun
 
 
@@ -121,6 +121,15 @@ def check_member(m: dict, today: date) -> dict:
     return {"id": int(m["id"]) if m.get("id") else None, "name": name, "birth_year": year, "weight": weight, **days}
 
 
+def check_shop(x: dict) -> dict:
+    if not isinstance(x, dict):
+        raise ValueError("Virheellinen kauppa / Invalid shop")
+    fi, en = _text(x, "name_fi", 60), _text(x, "name_en", 60)
+    if not fi and not en:
+        raise ValueError("Anna kaupalle nimi / Give the shop a name")
+    return {"id": int(x["id"]) if x.get("id") else None, "name_fi": fi, "name_en": en}
+
+
 def check_period(p: dict) -> dict:
     if not isinstance(p, dict):
         raise ValueError("Virheellinen lomakausi / Invalid holiday period")
@@ -159,6 +168,13 @@ class Settings:
             m["portion"] = m["weight"] if m["weight"] is not None else weights[m["group"]]
         return rows
 
+    def shops(self) -> list[dict]:
+        """The kinds of shop, in order; main: the grocery store, where recipes' ingredients come from."""
+        rows = self.db.query("SELECT id, name_fi, name_en, main FROM shops ORDER BY pos, id")
+        for r in rows:
+            r["main"] = bool(r["main"])
+        return rows
+
     def periods(self) -> list[dict]:
         return self.db.query("SELECT id, name_fi, name_en, start, end FROM holiday_periods ORDER BY start, id")
 
@@ -170,7 +186,7 @@ class Settings:
 
     def page(self) -> dict:
         return {
-            "settings": self.values(), "members": self.members(), "periods": self.periods(),
+            "settings": self.values(), "members": self.members(), "periods": self.periods(), "shops": self.shops(),
             "public_holidays": self.public_holidays(), "holiday_names": holidays.NAMES,
             "age_groups": [{"key": k, "from": a, "fi": fi, "en": en} for k, a, fi, en in AGE_GROUPS],
             "today": self.today().isoformat(),
@@ -197,7 +213,23 @@ class Settings:
         members = [check_member(m, today) for m in members]
         periods = [check_period(p) for p in periods]
         food = self.food.check(body["food_holidays"]) if "food_holidays" in body else None
+        shops = body.get("shops")              # left out: the shops stay as they are
+        if shops is not None:
+            if not isinstance(shops, list) or not 1 <= len(shops) <= MAX_SHOPS:
+                raise ValueError(f"1–{MAX_SHOPS} kauppaa / 1–{MAX_SHOPS} shops")
+            shops = [check_shop(x) for x in shops]
+            main = [r["id"] for r in self.shops() if r["main"]]
+            if main and main[0] not in {x["id"] for x in shops}:
+                raise ValueError("Ruokakauppaa ei voi poistaa / The grocery store can't be removed")
         with self.db.tx() as c:
+            if shops is not None:
+                keep = [x["id"] for x in shops if x["id"]]
+                c.execute(f"DELETE FROM shops WHERE main=0 AND id NOT IN ({','.join('?' * len(keep))})", keep)
+                for pos, x in enumerate(shops):
+                    if x["id"] and c.execute("UPDATE shops SET name_fi=?, name_en=?, pos=? WHERE id=?",
+                                             (x["name_fi"], x["name_en"], pos, x["id"])).rowcount:
+                        continue
+                    c.execute("INSERT INTO shops(name_fi, name_en, pos) VALUES(?,?,?)", (x["name_fi"], x["name_en"], pos))
             if food is not None:
                 self.food.save(c, food)
             c.execute("INSERT INTO meta(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",

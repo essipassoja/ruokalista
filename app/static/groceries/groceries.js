@@ -1,12 +1,14 @@
-// The grocery list of a confirmed week: the main shop and the extra run, by store section in the order
-// we walk through the store. Both of us can tick items at the same time: the list is read again every
+// The shopping list of a confirmed week: the grocery store and its extra run, by store section in the
+// order we walk through the store, then the other shops (butcher, pharmacy, clothes shop…). Both of us can tick items at the same time: the list is read again every
 // few seconds while it's open. Lines from recipes follow the plan; we add regular and own items here.
 (function () {
   const WD = { fi: ["su", "ma", "ti", "ke", "to", "pe", "la"], en: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] };
   const HIDE = "ruokalista.hideTicked";
+  const SHOP = "ruokalista.shopFilter";
   const POLL_MS = 5000;
   let D = null, V = null, ING = [];
   let hideTicked = localStorage.getItem(HIDE) === "1";
+  let shopFilter = localStorage.getItem(SHOP) || "all";        // "all" or a shop id
   let arranging = false, busy = 0, lastJson = "";
 
   // ---------------- small helpers ----------------
@@ -22,6 +24,8 @@
     a.packs ? [`${a.packs} × ${L.num(a.pack)} ${unitText(V, a.unit)}`, h("small", { class: "need" }, ` (${L.num(a.amount)})`)]
       : `${L.num(a.amount)} ${unitText(V, a.unit)}`.trim()));
   const nameOf = (x) => L.text(x.fi, x.en);
+  const shopById = (id) => D.shops.find((s) => s.id === id);
+  const mainShop = () => D.shops.find((s) => s.main) || D.shops[0];
 
   function take(v) {
     lastJson = JSON.stringify(v);
@@ -78,10 +82,14 @@
         onclick: () => tick(ln, !ln.ticked) },
         h("span", { class: "box", "aria-hidden": "true" }, ln.ticked ? "✓" : ""),
         h("span", { class: "lname" }, L.bi(ln.fi, ln.en),
+          ln.for.length ? h("small", { class: "for" }, "→\u00a0", ln.for.join(", ")) : null,
           ln.recipes.length ? h("small", { class: "from" }, ln.recipes.map(nameOf).join(", ")) : null,
           ln.was ? h("small", { class: "was" }, L.tt("more_needed"), ": ", amountsText(ln.was), " → ", amountsText(ln.amounts)) : null),
         h("span", { class: "amt" }, amountsView(ln.amounts),
           ln.regular ? h("span", { class: "reg", title: L.both("regular_item") }, " ↻") : null)),
+      ln.shops.length > 1 ? h("select", { class: "small shopsel", "aria-label": L.both("bought_in"), title: L.both("move_to_shop"),
+        onchange: (e) => call("/api/groceries/shop", { plan: D.plan.id, key: ln.key, shop: Number(e.target.value) }) },
+        ln.shops.map((id) => h("option", { value: id, selected: id === ln.shop }, L.text(shopById(id)?.name_fi, shopById(id)?.name_en)))) : null,
       own.length ? h("button", { type: "button", class: "icon ghost small danger", title: L.both("remove"),
         "aria-label": L.both("remove"), onclick: () => call("/api/groceries/remove", { id: own[own.length - 1].id }) }, "✕") : null);
   }
@@ -101,11 +109,11 @@
     });
   }
 
-  function listPanel(list, title, date, hint) {
-    const lines = D.lines.filter((ln) => ln.list === list && !ln.pantry);
-    if (!lines.length && list === "extra") return null;
+  function listPanel(list, title, date, hint, shop) {
+    const lines = D.lines.filter((ln) => ln.list === list && !ln.pantry && (list === "extra" || ln.shop === shop.id));
+    if (!lines.length && (list === "extra" || !shop.main)) return null;
     const left = lines.filter((ln) => !ln.ticked).length;
-    return h("section", { class: "panel glist " + list },
+    return h("section", { class: "panel glist " + list + (shop && !shop.main ? " othershop" : "") },
       h("div", { class: "panel-head" },
         h("h2", {}, title, date ? h("span", { class: "muted" }, " · ", dayLabel(date)) : null),
         h("span", { class: "badge" + (left ? "" : " alldone") }, left ? `${lines.length - left} / ${lines.length}` : "✓")),
@@ -118,6 +126,7 @@
     const lines = D.lines.filter((ln) => ln.pantry);
     if (!lines.length) return null;
     const left = lines.filter((ln) => !ln.ticked).length;
+    if (shopFilter !== "all" && Number(shopFilter) !== mainShop().id) return null;
     return h("details", { class: "panel pantry" },
       h("summary", {}, h("strong", {}, L.t("check_pantry", { inline: true })), h("span", { class: "muted" }, ` ${left}/${lines.length}`)),
       h("p", { class: "hint" }, L.t("check_pantry_hint")),
@@ -128,6 +137,26 @@
     ln.ticked = on;                       // at once on this phone; the server's answer follows
     render();
     await call("/api/groceries/tick", { plan: D.plan.id, key: ln.key, ticked: on });
+  }
+
+  /** The shops with something on the list, to show one at a time. */
+  function shopChips() {
+    const lines = D.lines.filter((ln) => !ln.pantry);
+    const here = D.shops.filter((s) => lines.some((ln) => ln.shop === s.id));
+    if (here.length < 2) { shopFilter = "all"; return null; }
+    if (shopFilter !== "all" && !here.some((s) => s.id === Number(shopFilter))) shopFilter = "all";
+    const chip = (key, label, ls) => {
+      const on = String(shopFilter) === String(key);
+      const left = ls.filter((ln) => !ln.ticked).length;
+      return h("button", { type: "button", class: "chip" + (on ? " on" : ""), "aria-pressed": String(on), onclick: () => {
+        shopFilter = String(key);
+        localStorage.setItem(SHOP, shopFilter);
+        render();
+      } }, label, h("span", { class: "n" }, left ? ` ${left}` : " ✓"));
+    };
+    return h("div", { class: "chips shopchips", role: "group", "aria-label": L.both("shops") },
+      chip("all", L.t("all_shops", { inline: true }), lines),
+      here.map((s) => chip(s.id, L.text(s.name_fi, s.name_en), lines.filter((ln) => ln.shop === s.id))));
   }
 
   // ---------------- arranging the store sections ----------------
@@ -195,7 +224,7 @@
         h("a", { class: "btn primary", href: D.draft ? "/plan?start=" + D.draft : "/plan" }, L.t("plan", { inline: true }), " →")));
       return;
     }
-    $("list").hidden = !D.extra_run;
+    fillList();
     $("hideTicked").setAttribute("aria-pressed", String(hideTicked));
     $("arrange").setAttribute("aria-pressed", String(arranging));
     const all = D.lines.filter((ln) => !ln.pantry);
@@ -205,8 +234,14 @@
     if (D.plan.status !== "confirmed") parts.push(h("p", { class: "note" }, L.t("not_confirmed")));
     if (arranging) parts.push(arrangePanel());
     else {
-      parts.push(listPanel("main", L.t("main_shop", { inline: true }), D.plan.shop_date));
-      parts.push(listPanel("extra", L.t("extra_run", { inline: true }), D.extra_run, L.t("extra_run_hint")));
+      const main = mainShop();
+      const show = (s) => shopFilter === "all" || Number(shopFilter) === s.id;
+      parts.push(shopChips());
+      if (show(main)) {
+        parts.push(listPanel("main", shopName(main, { inline: true }), D.plan.shop_date, null, main));
+        parts.push(listPanel("extra", L.t("extra_run", { inline: true }), D.extra_run, L.t("extra_run_hint")));
+      }
+      for (const s of D.shops) if (!s.main && show(s)) parts.push(listPanel("main", shopName(s, { inline: true }), null, null, s));
       parts.push(pantryPanel());
       if (done) parts.push(h("div", { class: "row" }, h("button", { type: "button", class: "ghost small", onclick: () => {
         if (confirm(L.both("untick_all_q"))) call("/api/groceries/untick", { plan: D.plan.id });
@@ -217,6 +252,19 @@
   }
 
   // ---------------- adding items ----------------
+  /** Where a new item goes: the grocery store, its extra run, or another shop. */
+  function fillList() {
+    const sel = $("list");
+    const was = sel.value;
+    const main = D?.shops ? mainShop() : null;
+    const opts = [h("option", { value: "main" }, main ? L.text(main.name_fi, main.name_en) : L.tt("main_shop"))];
+    if (D?.extra_run) opts.push(h("option", { value: "extra" }, L.tt("extra_run")));
+    for (const s of D?.shops || []) if (!s.main) opts.push(h("option", { value: "shop:" + s.id }, L.text(s.name_fi, s.name_en)));
+    sel.replaceChildren(...opts);
+    if ([...sel.options].some((o) => o.value === was)) sel.value = was;
+    else if (shopFilter !== "all" && main && Number(shopFilter) !== main.id) sel.value = "shop:" + shopFilter;
+    sel.hidden = opts.length < 2;
+  }
   const sources = () => ({ ingredients: ING, texts: D?.own_texts || [] });
 
   function unitOptions(sel, value = "") {
@@ -225,8 +273,17 @@
 
   async function addItem(x) {
     const amount = $("amount").value.trim();
-    const body = { plan: D.plan.id, list: $("list").hidden ? "main" : $("list").value, amount: amount || null, unit: amount ? $("unit").value : "" };
+    const where = $("list").value || "main";
+    const body = { plan: D.plan.id, list: where === "extra" ? "extra" : "main", amount: amount || null, unit: amount ? $("unit").value : "" };
+    if (where.startsWith("shop:")) body.shop = Number(where.slice(5));
     if (x.ingredient_id) body.ingredient_id = x.ingredient_id; else Object.assign(body, { text_fi: x.text_fi, text_en: x.text_en });
+    const g = x.ingredient_id ? ING.find((i) => i.id === x.ingredient_id) : null;
+    if (g && body.shop && !g.shops.includes(body.shop)) delete body.shop;      // not sold there: its usual shop
+    if (g?.per_person && D.members.length) {
+      const who = await forWhomDialog(L.text(g.name_fi, g.name_en));
+      if (who === null) return;
+      body.for = who;
+    }
     const v = await call("/api/groceries/add", body);
     if (!v) return;
     $("amount").value = "";
@@ -271,12 +328,16 @@
           "aria-label": L.both("amount"), onchange: (e) => save(r, { amount: e.target.value.trim().replace(",", ".") || null }) });
         const unit = h("select", { class: "small", "aria-label": L.both("unit"), onchange: (e) => save(r, { unit: e.target.value }) });
         unitOptions(unit, r.unit);
-        return h("div", { class: "reg-row" },
+        const g = r.ingredient_id ? ING.find((i) => i.id === r.ingredient_id) : null;
+        const who = g?.per_person && D?.members?.length
+          ? whoPicker(D.members, [...(r.for || [])], (ids) => save(r, { for: ids })) : null;
+        return h("div", { class: "reg-row" + (who ? " haswho" : "") },
           h("span", { class: "rname" }, L.bi(r.text_fi, r.text_en)), amount, unit, every,
           h("button", { type: "button", class: "icon ghost small danger", "aria-label": L.both("remove"), title: L.both("remove"), onclick: async () => {
             try { regs = (await api.post("/api/regulars/delete", { id: r.id })).regulars; } catch (e) { toast(e.message, true); }
             draw();
-          } }, "✕"));
+          } }, "✕"),
+          who);
       }) : [h("p", { class: "muted" }, L.t("no_regulars"))]));
     }
     const search = itemSearch({ sources, placeholder: "add_regular", onPick: (x) => save({}, {
@@ -291,7 +352,7 @@
         h("div", { class: "actions" },
           D?.plan ? h("button", { type: "button", onclick: async () => {
             dlg.close();
-            const v = await regularsDialog(D.plan.id);
+            const v = await moreDialog(D.plan.id);
             if (v) take({ ...D, ...v });
           } }, L.t("add_regulars_now", { inline: true })) : null,
           h("button", { type: "submit", class: "primary" }, L.t("close", { inline: true })))));
@@ -311,8 +372,6 @@
       ING = (await api.get("/api/ingredients")).ingredients;
     } catch (e) { $("main").replaceChildren(h("p", { class: "empty" }, e.message)); return; }
     unitOptions($("unit"), "kpl");
-    const fillList = () => $("list").replaceChildren(
-      h("option", { value: "main" }, L.tt("main_shop")), h("option", { value: "extra" }, L.tt("extra_run")));
     fillList();
     $("search").replaceWith(itemSearch({ sources, onPick: addItem }).el);
     $("prev").onclick = () => {
@@ -326,6 +385,7 @@
     $("hideTicked").onclick = () => { hideTicked = !hideTicked; localStorage.setItem(HIDE, hideTicked ? "1" : "0"); render(); };
     $("arrange").onclick = () => { arranging = !arranging; render(); };
     $("regularsBtn").onclick = () => regularsManager().catch((e) => toast(e.message, true));
+    $("moreBtn").onclick = async () => { const v = await moreDialog(D.plan.id); if (v) take({ ...D, ...v }); };
     L.onChange(() => { fillList(); unitOptions($("unit"), $("unit").value); if (D) render(); });
     setInterval(refresh, POLL_MS);
     document.addEventListener("visibilitychange", refresh);

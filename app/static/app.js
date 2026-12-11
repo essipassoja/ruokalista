@@ -157,8 +157,61 @@ function highlighter(query) {
 // ---------------- ingredient dialog ----------------
 /** Opens the add/edit dialog for an ingredient. Resolves with the saved ingredient, or null.
  *  start: an existing ingredient, or {name_fi} / {name_en} with the text typed in a search box. */
+// ---------------- shops and the family, for the shopping list ----------------
+let shopInfoP = null;
+/** {shops: [{id, name_fi, name_en, main}], members: [{id, name}]}, read once per page. */
+function shopInfo() {
+  shopInfoP = shopInfoP || api.get("/api/shops").catch((e) => { shopInfoP = null; throw e; });
+  return shopInfoP;
+}
+const shopName = (s, opts) => s ? L.bi(s.name_fi, s.name_en, opts) : "";
+
+/** Buttons for choosing family members (who an item is for); several can be on. */
+function whoPicker(members, chosen, onChange) {
+  const box = h("div", { class: "whos", role: "group", "aria-label": L.both("for_whom") });
+  const draw = () => box.replaceChildren(...members.map((m) => {
+    const on = chosen.includes(m.id);
+    return h("button", { type: "button", class: "who" + (on ? " on" : ""), "aria-pressed": String(on), onclick: () => {
+      const i = chosen.indexOf(m.id);
+      if (i >= 0) chosen.splice(i, 1); else chosen.push(m.id);
+      chosen.sort((a, b) => members.findIndex((x) => x.id === a) - members.findIndex((x) => x.id === b));
+      draw();
+      onChange?.(chosen);
+    } }, m.name);
+  }));
+  draw();
+  return box;
+}
+
+/** "Who is it for?" for an item that asks: resolves with member ids ([] for no one in particular), or null. */
+async function forWhomDialog(name, preset = []) {
+  const { members } = await shopInfo();
+  if (!members.length) return [];
+  return new Promise((resolve) => {
+    const chosen = [...preset];
+    let result = null;
+    const dlg = h("dialog", {},
+      h("form", { method: "dialog" },
+        h("h2", {}, L.t("for_whom")),
+        h("p", { class: "hint" }, name, " · ", L.t("for_whom_hint", { inline: true })),
+        whoPicker(members, chosen),
+        h("div", { class: "actions" },
+          h("button", { type: "button", onclick: () => dlg.close() }, L.t("cancel", { inline: true })),
+          h("button", { type: "submit", class: "primary" }, L.t("add_to_list", { inline: true })))));
+    dlg.querySelector("form").addEventListener("submit", (e) => { e.preventDefault(); result = chosen; dlg.close(); });
+    dlg.addEventListener("close", () => { dlg.remove(); resolve(result); });
+    document.body.append(dlg);
+    dlg.showModal();
+  });
+}
+
 async function ingredientDialog(start = {}) {
   const V = await vocab();
+  const { shops } = await shopInfo().catch(() => ({ shops: [] }));
+  const main = shops.find((s) => s.main) || shops[0];
+  // a new item in a non-food section starts in the grocery store too; the clothes shop for clothes
+  const shopIds = [...(start.shops || [])];
+  if (!shopIds.length && main) shopIds.push(main.id);
   return new Promise((resolve) => {
     const opt = (list, sel) => list.map((x) => h("option", { value: x.key, selected: x.key === sel },
       x.key === "" && list === V.units ? "–" : (L.main === "fi" ? `${x.fi} / ${x.en}` : `${x.en} / ${x.fi}`)));
@@ -170,7 +223,19 @@ async function ingredientDialog(start = {}) {
       pack: h("input", { type: "text", inputmode: "decimal", value: start.pack_size != null ? L.num(start.pack_size) : "", placeholder: "–" }),
       perishable: h("input", { type: "checkbox", checked: !!start.perishable }),
       pantry: h("input", { type: "checkbox", checked: !!start.pantry }),
+      perPerson: h("input", { type: "checkbox", checked: !!start.per_person }),
     };
+    // where it can be bought: tap to add or remove a shop; the first one is where it goes on the list
+    const shopBox = h("div", { class: "whos", role: "group", "aria-label": L.both("bought_in") });
+    const drawShops = () => shopBox.replaceChildren(...shops.map((s) => {
+      const i = shopIds.indexOf(s.id);
+      return h("button", { type: "button", class: "who" + (i >= 0 ? " on" : ""), "aria-pressed": String(i >= 0),
+        title: i === 0 ? L.both("usual_shop") : null, onclick: () => {
+          if (i >= 0) { if (shopIds.length > 1) shopIds.splice(i, 1); } else shopIds.push(s.id);
+          drawShops();
+        } }, i === 0 && shopIds.length > 1 ? "★ " : "", L.text(s.name_fi, s.name_en));
+    }));
+    drawShops();
     const err = h("p", { class: "hint", style: "color:var(--bad)", hidden: true });
     const del = start.id ? h("button", { type: "button", class: "danger", style: "margin-right:auto" }, L.t("delete", { inline: true })) : null;
     const dlg = h("dialog", {},
@@ -185,6 +250,8 @@ async function ingredientDialog(start = {}) {
         h("label", { class: "field" }, L.t("pack_size"), f.pack, h("small", {}, L.t("pack_size_hint"))),
         h("label", { class: "check" }, f.perishable, h("span", {}, L.t("perishable"), h("small", {}, L.t("perishable_hint")))),
         h("label", { class: "check" }, f.pantry, h("span", {}, L.t("pantry"), h("small", {}, L.t("pantry_hint")))),
+        shops.length ? h("div", { class: "field" }, L.t("bought_in"), shopBox, h("small", {}, L.t("bought_in_hint"))) : null,
+        h("label", { class: "check" }, f.perPerson, h("span", {}, L.t("per_person"), h("small", {}, L.t("per_person_hint")))),
         err,
         h("div", { class: "actions" }, del,
           h("button", { type: "button", value: "cancel", onclick: () => dlg.close() }, L.t("cancel", { inline: true })),
@@ -196,7 +263,8 @@ async function ingredientDialog(start = {}) {
         result = await api.post("/api/ingredients/save", {
           id: start.id || null, name_fi: f.fi.value, name_en: f.en.value, section: f.section.value,
           buy_unit: f.unit.value, perishable: f.perishable.checked, pantry: f.pantry.checked,
-          pack_size: f.pack.value.trim().replace(",", ".") || null,
+          pack_size: f.pack.value.trim().replace(",", ".") || null, per_person: f.perPerson.checked,
+          shops: shops.length ? shopIds : undefined,
         });
         dlg.close();
       } catch (ex) { err.textContent = ex.message; err.hidden = false; }
@@ -260,37 +328,127 @@ function itemSearch({ sources, onPick, placeholder = "search_items" }) {
   return { el: wrap, input };
 }
 
-// ---------------- "Add regular items?" when a week is confirmed ----------------
-const EVERY = ["week", "2weeks", "month", "ask"];
-/** Ticks the regular items that are due; one tap puts the ticked ones on the plan's list.
- *  Resolves with the new grocery list, or null when cancelled (or there are no regular items). */
-async function regularsDialog(planId) {
-  let data;
-  try { data = await api.get("/api/groceries/regulars?plan=" + planId); } catch (e) { toast(e.message, true); return null; }
-  if (!data.regulars.length) return null;
+// ---------------- "What else?" when a week is confirmed ----------------
+const EVERY = ["week", "2weeks", "month", "2months", "3months", "ask"];
+/** After the menu: regular items (the due ones ticked), what we usually buy about now (ticked when
+ *  it's time), everyday things by shop, and a search for anything else; who each is for, where it asks.
+ *  One tap puts it all on the plan's list. Resolves with the new list, or null when skipped. */
+async function moreDialog(planId) {
+  let data, ings;
+  try {
+    [data, ings] = await Promise.all([api.get("/api/groceries/more?plan=" + planId), api.get("/api/ingredients")]);
+  } catch (e) { toast(e.message, true); return null; }
   const V = await vocab();
+  const shops = data.shops, members = data.members;
+  const shopOf = (id) => shops.find((s) => s.id === id);
+  const nonFood = new Set(V.sections.filter((s) => !s.food).map((s) => s.key));
+  const byId = Object.fromEntries(ings.ingredients.map((g) => [g.id, g]));
+  const anyAdded = data.regulars.some((x) => x.added);
+  const regs = data.regulars.map((r) => ({ r, on: r.added || (r.due && !anyAdded) }));
+  // chosen things other than regular items: key → {ingredient_id | text, for, amount, unit, per_person, label}
+  const picked = new Map();
+  const keyOf = (x) => x.ingredient_id ? "i" + x.ingredient_id : "t" + fold(x.text_fi || x.text_en);
+  for (const u of data.usual) if (u.due) picked.set(keyOf(u), { ...u, for: [...(u.for || [])] });
+
   return new Promise((resolve) => {
-    const boxes = data.regulars.map((r) => {
-      const cb = h("input", { type: "checkbox", checked: r.added || (r.due && !data.regulars.some((x) => x.added)) });
-      cb.rid = r.id;
-      const amount = r.amount != null ? `${L.num(r.amount)} ${unitText(V, r.unit)}` : "";
-      return h("label", { class: "check" }, cb, h("span", {}, L.bi(r.text_fi, r.text_en, { inline: true }),
-        h("small", {}, [amount, L.tt("every_" + r.every), r.due ? L.tt("due") : ""].filter(Boolean).join(" · "))));
-    });
     let result = null;
-    const dlg = h("dialog", {},
+    const body = h("div", { class: "more" });
+    const amountText = (a, u) => a != null ? `${L.num(a)} ${unitText(V, u)}`.trim() : "";
+    const whoRow = (x) => x.per_person && members.length ? whoPicker(members, x.for) : null;
+    const openGroups = new Set();            // shop groups opened, kept open while choosing
+
+    function toggle(x, on) {
+      const k = keyOf(x);
+      if (on) picked.set(k, { ...x, for: [...(x.for || [])] }); else picked.delete(k);
+      draw();
+    }
+    function draw() {
+      const parts = [];
+      if (regs.length) {
+        parts.push(h("h3", {}, L.t("regulars")), h("div", { class: "covers" }, regs.map((x) => {
+          const r = x.r;
+          return h("label", { class: "check" },
+            h("input", { type: "checkbox", checked: x.on, onchange: (e) => { x.on = e.target.checked; } }),
+            h("span", {}, L.bi(r.text_fi, r.text_en, { inline: true }),
+              h("small", {}, [amountText(r.amount, r.unit), L.tt("every_" + r.every), r.due ? L.tt("due") : "",
+                r.for?.length ? "→ " + r.for.map((id) => members.find((m) => m.id === id)?.name).filter(Boolean).join(", ") : ""]
+                .filter(Boolean).join(" · "))));
+        })));
+      }
+      if (data.usual.length) {
+        parts.push(h("h3", {}, L.t("usually_bought")), h("p", { class: "hint" }, L.t("usually_bought_hint")),
+          h("div", { class: "covers" }, data.usual.map((u) => {
+            const on = picked.has(keyOf(u));
+            const weeks = Math.max(1, Math.round(u.every_days / 7));
+            return h("div", { class: "pickrow" },
+              h("label", { class: "check" },
+                h("input", { type: "checkbox", checked: on, onchange: (e) => toggle(u, e.target.checked) }),
+                h("span", {}, L.bi(u.text_fi, u.text_en, { inline: true }),
+                  h("small", {}, L.bi(`noin ${weeks} viikon välein · viimeksi ${Math.round(u.since_days / 7)} vk sitten`,
+                    `about every ${weeks} week${weeks > 1 ? "s" : ""} · last ${Math.round(u.since_days / 7)} wk ago`, { inline: true }),
+                    u.due ? [" · ", h("strong", {}, L.tt("due"))] : ""))),
+              on ? whoRow(picked.get(keyOf(u))) : null);
+          })));
+      }
+      // what's chosen besides regular items, with who each is for
+      const chosen = [...picked.values()];
+      parts.push(h("h3", {}, L.t("also_on_list"), h("span", { class: "muted" }, ` ${chosen.length}`)),
+        search.el,
+        chosen.length ? h("ul", { class: "chosen" }, chosen.map((x) => h("li", {},
+          h("div", { class: "row" },
+            h("span", { class: "cname" }, L.bi(x.text_fi, x.text_en, { inline: true }),
+              x.ingredient_id && byId[x.ingredient_id] ? h("small", { class: "muted" }, " · ", L.text(shopOf(byId[x.ingredient_id].shops[0])?.name_fi, shopOf(byId[x.ingredient_id].shops[0])?.name_en)) : null),
+            h("button", { type: "button", class: "icon ghost small danger", "aria-label": L.both("remove"), onclick: () => toggle(x, false) }, "✕")),
+          whoRow(x)))) : h("p", { class: "muted" }, L.t("nothing_else")));
+      // everyday things that aren't food, by the shop they're usually bought in
+      const everyday = ings.ingredients.filter((g) => nonFood.has(g.section));
+      if (everyday.length) {
+        parts.push(h("h3", {}, L.t("everyday_things")), h("p", { class: "hint" }, L.t("everyday_hint")));
+        for (const s of shops) {
+          const here = everyday.filter((g) => (g.shops || [])[0] === s.id)
+            .sort((a, b) => L.text(a.name_fi, a.name_en).localeCompare(L.text(b.name_fi, b.name_en), L.main));
+          if (!here.length) continue;
+          const n = here.filter((g) => picked.has("i" + g.id)).length;
+          parts.push(h("details", { class: "shopgroup", open: n > 0 || openGroups.has(s.id), ontoggle: (e) => {
+            if (e.target.open) openGroups.add(s.id); else openGroups.delete(s.id);
+          } },
+            h("summary", {}, shopName(s, { inline: true }), n ? h("span", { class: "badge" }, String(n)) : null),
+            h("div", { class: "chips" }, here.map((g) => {
+              const on = picked.has("i" + g.id);
+              return h("button", { type: "button", class: "chip" + (on ? " on" : ""), "aria-pressed": String(on),
+                onclick: () => toggle({ ingredient_id: g.id, text_fi: g.name_fi, text_en: g.name_en, per_person: g.per_person, for: [] }, !on) },
+                on ? "✓ " : "+ ", L.text(g.name_fi, g.name_en));
+            }))));
+        }
+      }
+      body.replaceChildren(...parts);
+    }
+    const search = itemSearch({
+      sources: () => ({ ingredients: ings.ingredients, texts: [] }),
+      onPick: (x) => {
+        const g = x.ingredient_id ? byId[x.ingredient_id] : null;
+        toggle(g ? { ingredient_id: g.id, text_fi: g.name_fi, text_en: g.name_en, per_person: g.per_person, for: [] }
+          : { text_fi: x.text_fi, text_en: x.text_en, for: [], per_person: members.length > 0 }, true);
+      },
+    });
+    draw();
+    const dlg = h("dialog", { class: "wide moredlg" },
       h("form", { method: "dialog" },
-        h("h2", {}, L.t("add_regulars_q")),
-        h("p", { class: "hint" }, L.t("add_regulars_hint")),
-        h("div", { class: "covers" }, boxes),
+        h("h2", {}, L.t("what_else")),
+        h("p", { class: "hint" }, L.t("what_else_hint")),
+        body,
         h("div", { class: "actions" },
           h("button", { type: "button", onclick: () => dlg.close() }, L.t("skip", { inline: true })),
           h("button", { type: "submit", class: "primary" }, L.t("add_to_list", { inline: true })))));
     dlg.querySelector("form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const ids = boxes.map((b) => b.querySelector("input")).filter((cb) => cb.checked).map((cb) => cb.rid);
-      try { result = await api.post("/api/groceries/regulars/set", { plan: planId, ids }); dlg.close(); }
-      catch (ex) { toast(ex.message, true); }
+      const items = [...picked.values()].map((x) => ({
+        ingredient_id: x.ingredient_id || null, text_fi: x.text_fi || "", text_en: x.text_en || "",
+        amount: x.amount ?? null, unit: x.amount != null ? x.unit || "" : "", for: x.for || [] }));
+      try {
+        result = await api.post("/api/groceries/more", { plan: planId, regulars: regs.filter((x) => x.on).map((x) => x.r.id), items });
+        dlg.close();
+      } catch (ex) { toast(ex.message, true); }
     });
     dlg.addEventListener("close", () => { dlg.remove(); resolve(result); });
     document.body.append(dlg);

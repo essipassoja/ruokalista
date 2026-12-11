@@ -198,6 +198,41 @@ MIGRATIONS = [
     ALTER TABLE members ADD COLUMN dinner_days TEXT NOT NULL DEFAULT '1111111';
     ALTER TABLE recipes ADD COLUMN special INTEGER NOT NULL DEFAULT 0;
     """,
+    # 9: shops. The grocery list covers more than food: each dictionary item is bought in one or more
+    #    kinds of shop (none listed: the main one, the grocery store), and some are bought for someone
+    #    (shampoo for mum, diapers for both kids). for_ids: family member ids, comma separated.
+    """
+    CREATE TABLE shops (
+        id       INTEGER PRIMARY KEY,
+        name_fi  TEXT NOT NULL DEFAULT '',
+        name_en  TEXT NOT NULL DEFAULT '',
+        main     INTEGER NOT NULL DEFAULT 0,      -- the grocery store: recipes, the extra run
+        pos      INTEGER NOT NULL DEFAULT 0
+    );
+    INSERT INTO shops(id, name_fi, name_en, main, pos) VALUES
+        (1, 'Ruokakauppa', 'Grocery store', 1, 0),
+        (2, 'Lihakauppa', 'Butcher', 0, 1),
+        (3, 'Apteekki', 'Pharmacy', 0, 2),
+        (4, 'Vaatekauppa', 'Clothes shop', 0, 3),
+        (5, 'Rautakauppa', 'Hardware store', 0, 4);
+    CREATE TABLE ingredient_shops (
+        ingredient_id INTEGER NOT NULL REFERENCES ingredients(id) ON DELETE CASCADE,
+        shop_id       INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+        pos           INTEGER NOT NULL DEFAULT 0,  -- the first is where it goes on the list
+        PRIMARY KEY (ingredient_id, shop_id)
+    );
+    ALTER TABLE ingredients ADD COLUMN per_person INTEGER NOT NULL DEFAULT 0;   -- ask who it's for
+    ALTER TABLE grocery_items ADD COLUMN for_ids TEXT NOT NULL DEFAULT '';
+    ALTER TABLE grocery_items ADD COLUMN shop_id INTEGER REFERENCES shops(id) ON DELETE SET NULL;
+    ALTER TABLE regular_items ADD COLUMN for_ids TEXT NOT NULL DEFAULT '';
+    -- a line moved to another of its shops for one week's list
+    CREATE TABLE grocery_shop_choice (
+        plan_id  INTEGER NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
+        key      TEXT NOT NULL,
+        shop_id  INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+        PRIMARY KEY (plan_id, key)
+    );
+    """,
 ]
 
 

@@ -59,3 +59,12 @@ dialog.wide { width: min(680px, 96vw); }
   .reg-row .amount { width: 100%; }
 }
 .tickbox .need { font-weight: 400; color: var(--muted); }
+
+/* shops */
+.shopchips { margin-bottom: 12px; }
+.glist.othershop h2::before { content: "🏪 "; }
+.line .for { display: block; color: var(--accent-strong); font-size: 13px; font-weight: 600; }
+.line .shopsel { max-width: 130px; font-size: 13px; padding: 3px 6px; flex: none; }
+.reg-row.haswho .whos { grid-column: 1 / -1; }
+.line .shopsel { border-color: transparent; background: transparent; color: var(--muted); max-width: 112px; }
+.line .shopsel:hover, .line .shopsel:focus { border-color: var(--border); color: var(--text); }

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import config
 from .db import DB
-from .seed import load_seed_recipes, seed_ingredients
+from .seed import load_seed_recipes, seed_ingredients, seed_shop_items
 from .server import App, make_server
 from .settings import Settings
 from .store import Store
@@ -28,6 +28,8 @@ def main():
     if db.created:
         seed_ingredients(db)
         logging.info("new database at %s, starter ingredients added", cfg.db_path)
+    if seed_shop_items(db):
+        logging.info("everyday non-food items added to the dictionary")
     store = Store(db)
     # recipes from the one-time bulk import, if its file is next to the database
     added = load_seed_recipes(db, store, Path(cfg.db_path).parent / "seed_recipes.json")

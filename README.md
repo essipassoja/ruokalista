@@ -19,7 +19,7 @@ gets learned along the way. The full plan is in [PLAN.md](PLAN.md).
   smaller underneath
 - **Settings**: family members (age → portion size, usual lunch and dinner days at home), portion sizes by age, summer /
   winter mode, shopping day and the other planning rules, Finnish public holidays (worked out for every year),
-  holiday periods, Google Calendar days off, store section order, and the main language for new devices.
+  holiday periods, Google Calendar days off, shops, store section order, and the main language for new devices.
   A preview shows the coming four weeks as weekday or weekend days, and why.
 
 - **Weekly menu** (`/plan`) in three steps: **1.** who eats which meals, a day × lunch/dinner matrix filled in
@@ -40,8 +40,14 @@ gets learned along the way. The full plan is in [PLAN.md](PLAN.md).
   separate "check you have these" list. Add own items with the same two-language search; a new one can be saved in
   the ingredient list afterwards. Both of us can tick items at the same time (the list refreshes every few seconds);
   swapping a dish after confirming updates the list and keeps the ticks, and a line that grows shows up again.
-  **Regular items** (milk, coffee, bread…) with how often they're bought: when a week is confirmed, the ones that are
-  due are offered already ticked. An own item added three weeks in a row is offered as a regular item.
+  **More than food**: kinds of shop (grocery store, butcher, pharmacy, clothes shop, hardware store; set in
+  Settings), each dictionary item bought in one or more of them, and the list grouped by shop with chips to show one
+  at a time; a line can move to another shop that sells it. Everyday non-food items (diapers, shampoo, detergents,
+  socks…) are in the dictionary from the start. Items can ask **who they're for** (one or more family members).
+  **What else?** when a week is confirmed: regular items (milk, coffee… with how often they're bought, due ones
+  ticked), what we **usually buy about now** (the interval learnt from earlier lists, ticked when it's time),
+  a search for anything, and everyday things by shop. An own item added three weeks in a row is offered as a
+  regular item.
   Preserving recipes only put what we buy on the list, not the garden produce; "not for kids" meals add Piltti jars.
 
 - **Holiday food**: recipes are marked for Christmas, New Year, Shrove Tuesday, Easter, May Day, Midsummer,
@@ -172,12 +178,16 @@ All JSON. Changes are `POST` with `Content-Type: application/json`.
 | `POST /api/plan/session/save` | add or change a dish: `{"id"?, "plan_id", "recipe_id", "cook_date", "slots": [{"date", "meal"}], "scale"?}` |
 | `POST /api/plan/session/lock`, `…/swap`, `…/delete` | `{"id", "locked"?}` |
 | `GET /api/groceries?plan=N` | a plan's grocery list (default: the confirmed week we're shopping for) |
-| `POST /api/groceries/add` | `{"plan", "ingredient_id" \| "text_fi"/"text_en", "amount"?, "unit"?, "list": "main" \| "extra"}` |
+| `POST /api/groceries/add` | `{"plan", "ingredient_id" \| "text_fi"/"text_en", "amount"?, "unit"?, "list": "main" \| "extra", "shop"?, "for"?: [member ids]}` |
 | `POST /api/groceries/remove`, `…/link` | an own item: `{"id"}`, `{"id", "ingredient_id"}` |
 | `POST /api/groceries/tick` | `{"plan", "key", "ticked"}`; `…/untick` `{"plan"}` clears them all |
 | `POST /api/groceries/order` | `{"order": [section keys]}`: the store order |
 | `GET /api/groceries/regulars?plan=N` | regular items, which are due, which are on that list |
 | `POST /api/groceries/regulars/set` | `{"plan", "ids": [...]}`: exactly these regular items on the list |
+| `GET /api/groceries/more?plan=N` | "What else?": regular items, what we usually buy about now, the family and shops |
+| `POST /api/groceries/more` | `{"plan", "regulars": [ids], "items": [{"ingredient_id" \| "text_fi"/"text_en", "for": [member ids], "amount"?, "unit"?, "shop"?}]}` |
+| `POST /api/groceries/shop` | `{"plan", "key", "shop"}`: a line to another of its shops |
+| `GET /api/shops` | the shops and the family members |
 | `GET /api/regulars`, `POST /api/regulars/save`, `…/delete` | regular items: `{"id"?, "ingredient_id" \| "text_fi"/"text_en", "amount", "unit", "every": "week" \| "2weeks" \| "month" \| "ask"}` |
 
 The Settings page has no password, like the rest of the app, and holds the secret calendar address:

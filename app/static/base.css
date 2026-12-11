@@ -140,3 +140,28 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap:
 .isearch-row.first { background: var(--accent-soft); }
 .isearch-row.new { color: var(--accent-strong); font-weight: 600; }
 .badge.special { color: var(--accent-strong); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+
+/* choosing people or shops: round buttons that are on or off */
+.whos { display: flex; flex-wrap: wrap; gap: 6px; }
+.who { min-height: 34px; padding: 3px 12px; font-size: 14px; border-radius: 999px; color: var(--text-2); }
+.who.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { min-height: 36px; padding: 4px 12px; font-size: 14px; border-radius: 999px; }
+.chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); font-weight: 600; }
+.chip .n { color: var(--muted); font-weight: 400; }
+
+/* "What else?" after the menu */
+dialog.moredlg { width: min(680px, 96vw); }
+dialog.moredlg form { max-height: calc(92vh - 40px); overflow: auto; }
+.more { display: grid; gap: 10px; }
+.more h3 { font-size: 16px; margin: 8px 0 0; }
+.more .hint { margin: 0; }
+.more .pickrow { display: grid; gap: 6px; }
+.more .pickrow .whos { margin-left: 30px; }
+.shopgroup { border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px; }
+.shopgroup summary { cursor: pointer; font-weight: 600; padding: 4px 0; display: flex; gap: 8px; align-items: center; }
+.shopgroup .chips { padding: 6px 0 4px; }
+.chosen { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.chosen li { border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px; display: grid; gap: 6px; }
+.chosen .row { flex-wrap: nowrap; }
+.chosen .cname { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: break-word; }

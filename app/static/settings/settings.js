@@ -3,7 +3,7 @@
 (function () {
   const WD = { fi: ["ma", "ti", "ke", "to", "pe", "la", "su"], en: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] };
   const WD_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
-  let D, V, S, members, periods, foods;
+  let D, V, S, members, periods, foods, shops;
   const MEALS = ["breakfast", "lunch", "dinner"];
   let dirty = false;
 
@@ -161,6 +161,24 @@
     return { ...x, start, end, meals: x.meals.map((m) => [...m]) };
   }
 
+  // ---------------- shops ----------------
+  function drawShops() {
+    $("shops").replaceChildren(...shops.map((s, i) => {
+      const mv = (d) => { const j = i + d; [shops[i], shops[j]] = [shops[j], shops[i]]; touch(); drawShops(); };
+      return h("div", { class: "shop-row" },
+        h("input", { type: "text", maxlength: 60, value: s.name_fi, lang: "fi", "aria-label": L.both("name_fi"), placeholder: "Suomeksi",
+          oninput: (e) => { s.name_fi = e.target.value; touch(); } }),
+        h("input", { type: "text", maxlength: 60, value: s.name_en, lang: "en", "aria-label": L.both("name_en"), placeholder: "In English",
+          oninput: (e) => { s.name_en = e.target.value; touch(); } }),
+        h("span", { class: "rowbtns" },
+          s.main ? h("span", { class: "badge", title: L.both("shops_hint") }, "🛒") : null,
+          h("button", { type: "button", class: "small icon ghost", disabled: i === 0, "aria-label": L.both("move_up"), onclick: () => mv(-1) }, "↑"),
+          h("button", { type: "button", class: "small icon ghost", disabled: i === shops.length - 1, "aria-label": L.both("move_down"), onclick: () => mv(1) }, "↓"),
+          s.main ? null : h("button", { type: "button", class: "small icon ghost danger", "aria-label": L.both("remove"), title: L.both("remove"),
+            onclick: () => { shops.splice(i, 1); touch(); drawShops(); } }, "✕")));
+    }));
+  }
+
   // ---------------- store order ----------------
   function drawSections() {
     const order = S.section_order;
@@ -210,12 +228,15 @@
     drawPeriods();
     drawFoodHolidays();
     drawSections();
+    drawShops();
   }
 
   function take(data) {
     D = data;
     S = structuredClone(D.settings);
-    members = D.members.map((m) => ({ id: m.id, name: m.name, birth_year: m.birth_year, weight: m.weight, lunch_days: m.lunch_days }));
+    members = D.members.map((m) => ({ id: m.id, name: m.name, birth_year: m.birth_year, weight: m.weight,
+      lunch_days: m.lunch_days, dinner_days: m.dinner_days }));
+    shops = D.shops.map((s) => ({ ...s }));
     periods = D.periods.map((p) => ({ ...p }));
     foods = D.food_holidays.map(ownForEditing);
   }
@@ -236,7 +257,7 @@
     S.calendar_words = $("calendar_words").value;
     $("save").disabled = true;
     try {
-      take(await api.post("/api/settings/save", { settings: S, members, periods, food_holidays: foods }));
+      take(await api.post("/api/settings/save", { settings: S, members, periods, food_holidays: foods, shops }));
       dirty = false;
       $("unsaved").hidden = true;
       render();
@@ -258,8 +279,13 @@
     $("form").addEventListener("submit", save);
     $("form").addEventListener("input", touch);
     $("form").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.tagName === "INPUT") e.preventDefault(); });
+    $("addShop").onclick = () => {
+      shops.push({ id: null, name_fi: "", name_en: "", main: false });
+      touch(); drawShops();
+      $("shops").lastChild?.querySelector("input")?.focus();
+    };
     $("addMember").onclick = () => {
-      members.push({ id: null, name: "", birth_year: null, weight: null, lunch_days: "1111111" });
+      members.push({ id: null, name: "", birth_year: null, weight: null, lunch_days: "1111111", dinner_days: "1111111" });
       touch(); drawMembers();
       $("members").lastChild?.querySelector("input")?.focus();
     };

@@ -5,7 +5,7 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -821,6 +821,102 @@ class GroceryTest(PlannerTest):
         self.assertEqual(order[:3], ["dairy", "produce", "bread"])
         with self.assertRaises(ValueError):
             self.g.set_order({"order": ["nope"]})
+
+
+class ShopTest(GroceryTest):
+    """The list covers more than food: kinds of shop, items bought in several, and who they're for."""
+    test_list_from_plan = test_regular_items = test_own_item_three_weeks_in_a_row = None
+
+    def setUp(self):
+        super().setUp()
+        from app.seed import seed_shop_items
+        self.assertGreater(seed_shop_items(self.store.db), 20)
+        self.assertEqual(seed_shop_items(self.store.db), 0)            # only once
+        self.diapers, self.shampoo = ing_id(self.store, "Vaipat"), ing_id(self.store, "Shampoo")
+        self.essi, self.partner, self.kid = (m["id"] for m in self.settings.members())
+
+    def test_starter_items(self):
+        g = self.store.ingredient(self.diapers)
+        self.assertEqual((g["section"], g["per_person"], g["shops"]), ("baby_care", True, [1, 3]))
+        self.assertEqual(self.store.ingredient(self.milk)["shops"], [1])          # none set: the grocery store
+        g = self.store.save_ingredient({**g, "shops": [3]})
+        self.assertEqual(g["shops"], [3])
+        with self.assertRaises(ValueError):
+            self.store.save_ingredient({**g, "shops": []})
+        with self.assertRaises(ValueError):
+            self.store.save_ingredient({**g, "shops": [99]})
+
+    def test_lines_have_shops_and_people(self):
+        self.recipe("Kalakeitto", perishable=True)
+        pid = self.planner.create({"start": self.START.isoformat()})["plan"]["id"]
+        self.g.add({"plan": pid, "ingredient_id": self.shampoo, "for": [self.partner, self.essi]})
+        self.g.add({"plan": pid, "ingredient_id": self.shampoo, "for": [self.essi]})
+        v = self.g.add({"plan": pid, "ingredient_id": self.diapers, "for": [self.kid], "amount": 1, "unit": "pkt"})
+        sh = self.line(v, "Shampoo")
+        self.assertEqual((sh["for"], sh["shop"], sh["shops"]), (["Essi", "Partner"], 1, [1, 3]))
+        self.assertEqual({tuple(x["shops"]) for x in v["lines"] if x["en"] == "Test fish"}, {(1,)})   # food: the grocery store
+        v = self.g.set_shop({"plan": pid, "key": sh["key"], "shop": 3})
+        self.assertEqual(self.line(v, "Shampoo")["shop"], 3)
+        with self.assertRaises(ValueError):
+            self.g.set_shop({"plan": pid, "key": sh["key"], "shop": 4})          # not sold in the clothes shop
+        v = self.g.add({"plan": pid, "text_fi": "Talvihaalari", "shop": 4, "for": [self.kid]})
+        own = next(x for x in v["lines"] if x["fi"] == "Talvihaalari")
+        self.assertEqual((own["shop"], own["for"]), (4, ["Taapero"]))
+        with self.assertRaises(ValueError):
+            self.g.add({"plan": pid, "ingredient_id": self.shampoo, "for": [999]})
+        self.assertEqual({s["id"] for s in v["shops"]}, {1, 2, 3, 4, 5})
+        self.assertEqual([m["name"] for m in v["members"]], ["Essi", "Partner", "Taapero"])
+
+    def test_shops_in_settings(self):
+        shops = self.settings.shops()
+        renamed = [{**s, "name_fi": s["name_fi"] + " X"} if s["id"] == 2 else s for s in shops if s["id"] != 5]
+        page = self.settings.save({"shops": [*renamed, {"name_fi": "Eläinkauppa", "name_en": "Pet shop"}]})
+        self.assertEqual([s["name_fi"] for s in page["shops"]],
+                         ["Ruokakauppa", "Lihakauppa X", "Apteekki", "Vaatekauppa", "Eläinkauppa"])
+        self.assertNotIn(5, self.store.ingredient(ing_id(self.store, "Roskapussit"))["shops"])   # with the shop
+        with self.assertRaises(ValueError):
+            self.settings.save({"shops": [s for s in page["shops"] if not s["main"]]})
+        with self.assertRaises(ValueError):
+            self.settings.save({"shops": [{"name_fi": ""}]})
+
+    def test_what_we_usually_buy(self):
+        deo = ing_id(self.store, "Deodorantti")
+        start = date.fromisoformat(self.START.isoformat())
+        plans = []
+        for week in range(10):
+            pid = self.planner.create({"start": (start + timedelta(days=7 * week)).isoformat(), "suggest": False})["plan"]["id"]
+            plans.append(pid)
+            if week in (0, 4):                      # deodorant every four weeks
+                self.g.add({"plan": pid, "ingredient_id": deo, "for": [self.essi]})
+            if week == 2:
+                self.g.add({"plan": pid, "text_fi": "Kynttilät"})        # once: no pattern yet
+            self.planner.set_status({"id": pid, "confirmed": True})
+        usual = lambda pid: {x["text_fi"]: x for x in self.g.usual(pid)}   # noqa: E731
+        u = usual(plans[6])
+        self.assertEqual((u["Deodorantti"]["every_days"], u["Deodorantti"]["due"]), (28, False))   # two weeks since
+        self.assertNotIn("Kynttilät", u)
+        u = usual(plans[8])
+        self.assertTrue(u["Deodorantti"]["due"])
+        self.assertEqual(u["Deodorantti"]["for"], [self.essi])
+        m = self.g.more(plans[8])
+        self.assertEqual(m["usual"][0]["text_fi"], "Deodorantti")
+        # added on "What else?" together with a regular item; then it's no longer offered for that week
+        reg = self.g.save_regular({"ingredient_id": self.milk, "amount": 2, "unit": "l", "every": "week"})["regulars"][0]
+        v = self.g.add_more({"plan": plans[8], "regulars": [reg["id"]],
+                             "items": [{"ingredient_id": deo, "for": [self.essi]}, {"text_fi": "Lahja", "shop": 4}]})
+        self.assertEqual(self.line(v, "Deodorant")["for"], ["Essi"])
+        self.assertTrue(self.line(v, "Milk")["regular"])
+        self.assertNotIn("Deodorantti", usual(plans[8]))
+        with self.assertRaises(ValueError):          # one bad item: nothing is added
+            self.g.add_more({"plan": plans[9], "items": [{"text_fi": "Ok"}, {"ingredient_id": 99999}]})
+        self.assertEqual(self.g.view(plans[9])["lines"], [])
+
+    def test_regular_item_for_someone(self):
+        r = self.g.save_regular({"ingredient_id": self.diapers, "every": "2months", "for": [self.kid]})["regulars"][0]
+        self.assertEqual((r["for"], r["every"]), ([self.kid], "2months"))
+        pid = self.planner.create({"start": self.START.isoformat(), "suggest": False})["plan"]["id"]
+        v = self.g.set_regulars({"plan": pid, "ids": [r["id"]]})
+        self.assertEqual(self.line(v, "Diapers")["for"], ["Taapero"])
 
 
 class ServerTest(unittest.TestCase):

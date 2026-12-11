@@ -126,6 +126,72 @@ INGREDIENTS = [
 ]
 
 
+# Everyday things that aren't food, added once (also to a database from before shops):
+# (Finnish, English, section, unit we buy it in, ask who it's for, shop ids: 1 grocery store,
+# 2 butcher, 3 pharmacy, 4 clothes shop, 5 hardware store; the first is where it goes on the list)
+SHOP_ITEMS = [
+    ("Vaipat", "Diapers", "baby_care", "pkt", True, (1, 3)),
+    ("Kosteuspyyhkeet", "Wet wipes", "baby_care", "pkt", False, (1, 3)),
+    ("Vauvan vaatteet", "Baby clothes", "clothes", "kpl", True, (4,)),
+    ("Shampoo", "Shampoo", "hygiene", "plo", True, (1, 3)),
+    ("Hoitoaine", "Conditioner", "hygiene", "plo", True, (1, 3)),
+    ("Suihkusaippua", "Shower gel", "hygiene", "plo", False, (1,)),
+    ("Deodorantti", "Deodorant", "hygiene", "kpl", True, (1, 3)),
+    ("Hammastahna", "Toothpaste", "hygiene", "kpl", True, (1, 3)),
+    ("Hammasharja", "Toothbrush", "hygiene", "kpl", True, (1, 3)),
+    ("Käsisaippua", "Hand soap", "hygiene", "plo", False, (1,)),
+    ("Partaterät", "Razor blades", "hygiene", "pkt", True, (1, 3)),
+    ("Terveyssiteet", "Sanitary pads", "hygiene", "pkt", False, (1, 3)),
+    ("Vessapaperi", "Toilet paper", "household", "pkt", False, (1,)),
+    ("Talouspaperi", "Kitchen roll", "household", "pkt", False, (1,)),
+    ("Nenäliinat", "Tissues", "household", "pkt", False, (1,)),
+    ("Roskapussit", "Bin bags", "household", "pkt", False, (1, 5)),
+    ("Leivinpaperi", "Baking paper", "household", "pkt", False, (1,)),
+    ("Foliot", "Aluminium foil", "household", "pkt", False, (1,)),
+    ("Pakastepussit", "Freezer bags", "household", "pkt", False, (1,)),
+    ("Paristot", "Batteries", "household", "pkt", False, (1, 5)),
+    ("Lamput", "Light bulbs", "household", "kpl", False, (1, 5)),
+    ("Pyykinpesuaine", "Laundry detergent", "cleaning", "kpl", False, (1,)),
+    ("Huuhteluaine", "Fabric softener", "cleaning", "plo", False, (1,)),
+    ("Astianpesuaine", "Washing-up liquid", "cleaning", "plo", False, (1,)),
+    ("Konetiskiaine", "Dishwasher tablets", "cleaning", "pkt", False, (1,)),
+    ("Yleispuhdistusaine", "All-purpose cleaner", "cleaning", "plo", False, (1, 5)),
+    ("WC-puhdistusaine", "Toilet cleaner", "cleaning", "plo", False, (1, 5)),
+    ("Siivousliinat", "Cleaning cloths", "cleaning", "pkt", False, (1, 5)),
+    ("Tiskiharja", "Dish brush", "cleaning", "kpl", False, (1, 5)),
+    ("Särkylääke", "Painkillers", "pharmacy", "pkt", True, (3, 1)),
+    ("Laastarit", "Plasters", "pharmacy", "pkt", False, (3, 1)),
+    ("Aurinkovoide", "Sunscreen", "pharmacy", "plo", False, (3, 1)),
+    ("Vitamiinit", "Vitamins", "pharmacy", "pkt", True, (3, 1)),
+    ("Sukat", "Socks", "clothes", "pkt", True, (4, 1)),
+    ("Alusvaatteet", "Underwear", "clothes", "pkt", True, (4,)),
+]
+
+
+def seed_shop_items(db: DB) -> int:
+    """The everyday non-food items, once: skipped if they were added before, and an item already in
+    the dictionary under the same name is left as it is. Returns how many were added."""
+    from .store import fold
+
+    if db.get_meta("seeded_shop_items"):
+        return 0
+    with db.tx() as c:
+        have = {fold(r[0]) for r in c.execute("SELECT name_fi FROM ingredients")}
+        shops = {r[0] for r in c.execute("SELECT id FROM shops")}
+        added = 0
+        for fi, en, section, unit, per_person, where in SHOP_ITEMS:
+            if fold(fi) in have:
+                continue
+            gid = c.execute("INSERT INTO ingredients(name_fi, name_en, section, buy_unit, per_person) VALUES(?,?,?,?,?)",
+                            (fi, en, section, unit, int(per_person))).lastrowid
+            c.executemany("INSERT INTO ingredient_shops(ingredient_id, shop_id, pos) VALUES(?,?,?)",
+                          [(gid, s, i) for i, s in enumerate(where) if s in shops])
+            added += 1
+        c.execute("INSERT INTO meta(key, value) VALUES('seeded_shop_items', '1') "
+                  "ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+    return added
+
+
 def seed_ingredients(db: DB):
     with db.tx() as c:
         c.executemany("INSERT INTO ingredients(name_fi, name_en, section, buy_unit, perishable, pantry) "

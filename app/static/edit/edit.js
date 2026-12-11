@@ -57,6 +57,7 @@
       const q = input.value;
       const scored = [];
       for (const g of ING.values()) {
+        if (V.by.sections[g.section]?.food === false) continue;       // diapers aren't ingredients
         const s = matchScore(q, [g.name_fi, g.name_en]);
         if (s) scored.push([s, g]);
       }

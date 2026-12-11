@@ -60,8 +60,11 @@ class App:
     def vocab(self, _q):
         return vocab.as_json()
 
+    def shops(self, _q):
+        return {"shops": self.settings.shops(), "members": [{"id": m["id"], "name": m["name"]} for m in self.settings.members()]}
+
     def ingredients(self, _q):
-        return {"ingredients": self.store.ingredients()}
+        return {"ingredients": self.store.ingredients(), "shops": self.settings.shops()}
 
     def recipes(self, _q):
         return {"recipes": self.store.recipes()}
@@ -212,6 +215,15 @@ class App:
     def plan_set_regulars(self, _q, body):
         return self.groceries.set_regulars(body)
 
+    def grocery_more(self, q):
+        return self.groceries.more(_one(q, "plan"))
+
+    def grocery_add_more(self, _q, body):
+        return self.groceries.add_more(body)
+
+    def grocery_shop(self, _q, body):
+        return self.groceries.set_shop(body)
+
     def regulars(self, _q):
         return self.groceries.regulars()
 
@@ -222,10 +234,10 @@ class App:
         return self.groceries.delete_regular(body)
 
     ROUTES = {
-        "/api/vocab": "vocab", "/api/ingredients": "ingredients", "/api/recipes": "recipes",
+        "/api/vocab": "vocab", "/api/ingredients": "ingredients", "/api/shops": "shops", "/api/recipes": "recipes",
         "/api/recipe": "recipe", "/api/settings": "settings_page", "/api/prefs": "prefs", "/api/days": "days", "/api/holidays": "food_holidays", "/api/today": "today",
         "/api/plan": "plan", "/api/plan/candidates": "plan_candidates",
-        "/api/groceries": "grocery_list", "/api/groceries/regulars": "plan_regulars", "/api/regulars": "regulars",
+        "/api/groceries": "grocery_list", "/api/groceries/regulars": "plan_regulars", "/api/groceries/more": "grocery_more", "/api/regulars": "regulars",
     }
     POST_ROUTES = {
         "/api/ingredients/save": "save_ingredient", "/api/ingredients/delete": "delete_ingredient",
@@ -238,7 +250,7 @@ class App:
         "/api/plan/holiday": "plan_holiday", "/api/photos/cover": "photo_cover", "/api/photos/delete": "photo_delete",
         "/api/groceries/add": "grocery_add", "/api/groceries/remove": "grocery_remove", "/api/groceries/link": "grocery_link",
         "/api/groceries/tick": "grocery_tick", "/api/groceries/untick": "grocery_untick",
-        "/api/groceries/order": "grocery_order", "/api/groceries/regulars/set": "plan_set_regulars",
+        "/api/groceries/order": "grocery_order", "/api/groceries/more": "grocery_add_more", "/api/groceries/shop": "grocery_shop", "/api/groceries/regulars/set": "plan_set_regulars",
         "/api/regulars/save": "regular_save", "/api/regulars/delete": "regular_delete",
     }
 

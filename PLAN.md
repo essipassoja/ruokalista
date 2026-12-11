@@ -273,6 +273,44 @@ on a Sunday.
 - Both of us can tick items off at the same time; the open list refreshes every few seconds
 - Changes after confirming (swapping a dish) update the list but keep ticks on items still needed
 
+### Shops: more than food
+The list covers everything we buy, not only food: diapers, wipes, deodorant, cleaning things and laundry detergent
+from the grocery store, meat from the butcher, clothes from the clothes shop, medicine from the pharmacy…
+
+- **Shops** are kinds of shop, set in Settings: *Ruokakauppa / Grocery store* (the main one: recipes' ingredients and
+  the extra run come from there; it can't be removed), *Lihakauppa / Butcher*, *Apteekki / Pharmacy*,
+  *Vaatekauppa / Clothes shop*, *Rautakauppa / Hardware store*; add, rename, reorder or remove the rest.
+- Every item in the dictionary says **where it can be bought**: one or more shops, the first being where it goes on
+  the list (meat: grocery store ★, butcher). An item with none set is bought in the grocery store.
+- New store sections for things that aren't food: *Vauvatarvikkeet / Baby care*, *Hygienia / Toiletries*,
+  *Siivous ja pyykki / Cleaning and laundry*, *Kodintarvikkeet / Household*, *Apteekki ja terveys / Pharmacy and
+  health*, *Vaatteet / Clothes*. Items in these aren't offered as recipe ingredients.
+- A starter set of everyday non-food items is added once (diapers, wet wipes, shampoo, deodorant, toothpaste, toilet
+  paper, detergents, dishwasher tablets, painkillers, socks…), skipping names already in the dictionary.
+- On the list the grocery store comes first, with its extra run, then a panel for each other shop with something on
+  it. Shop chips at the top show one shop at a time (with how many are left in each).
+- A line can be **moved to another of its shops** for that week (chicken from the butcher this time).
+- Adding an item: choose the shop it's for next to the search (an item not sold there goes to its usual shop).
+
+### Who it's for
+- Items can be marked **"ask who it's for"** in the dictionary (shampoo, deodorant, diapers, socks, vitamins…).
+- Adding one asks **"Who is it for? / Kenelle?"** with a button per family member: one or more (shampoo for mum and
+  dad, diapers for both kids), or no one in particular.
+- The names are shown on the line ("→ Essi, Partner"); adding it again for someone else adds their name to the line.
+- Regular items can be for someone too (diapers every two months for the toddler).
+
+### What else? (after the menu)
+When a week is confirmed, the app asks **"What else? / Mitä muuta?"** before opening the list (also a button on
+the list):
+1. **Regular items**: the due ones ticked.
+2. **Usually bought about now**: learnt from earlier lists. Anything bought on two or more confirmed lists (and not a
+   regular item) has its usual interval worked out (the median time between purchases); when that long has
+   passed since the last time, it's offered **ticked** ("about every 4 weeks · last 5 wk ago"). Who it was for last
+   time is filled in.
+3. **Also on the list**: a search for anything, and what's been chosen, each with who it's for where the item asks.
+4. **Everyday things** by shop: the non-food items as buttons to tap.
+One tap adds everything ticked.
+
 ### Search in both languages
 The same search is used everywhere: adding items to the grocery list, regular items, ingredients in a recipe, and
 the recipe list.
@@ -287,17 +325,18 @@ the recipe list.
 ### Regular items
 Things we buy that don't come from recipes: breakfast foods, milk, bread, coffee, fruit, toddler's food…
 
-- A list of regular items: ingredient from the dictionary (or own text), amount, and **how often**: every week, every
-  2 weeks, every month, or "ask every time".
-- On **Confirm week** the app asks "Add regular items? / Lisätäänkö vakiotuotteet?" with a list:
-  items that are due are already ticked, and the rest are listed unticked. One tap adds them to the main shop.
+- A list of regular items: ingredient from the dictionary (or own text), amount, **how often** (every week, every
+  2 weeks, every month, every 2 or 3 months, or "ask every time") and who it's for, where the item asks.
+- On **Confirm week** they are the first part of "What else?" (above): items that are due are already ticked, and
+  the rest are listed unticked.
 - An item already on the list from a recipe (e.g. milk) is added together with it, not listed twice.
 - "Due" counts from the last time the item was on a confirmed list, so skipping it one week brings it back the next week.
 - An own item added to the list 3 times in a row is offered as a new regular item.
 
 ## 8. Settings page
 
-- Family members: name, birth year, portion weight (changeable), lunch-at-home days
+- Family members: name, birth year, portion weight (changeable), lunch-at-home and dinner-at-home days
+- Shops: the kinds of shop we buy from (see 7)
 - Summer / winter mode
 - Shopping day (Sat / Fri), extra-run day, perishable window (days)
 - Not-for-kids limit per period, Piltti on the list on/off

@@ -2,7 +2,7 @@
 // whether it spoils easily. Grouped by store section; search in both languages.
 (function () {
   const st = { q: "", missing: false, fresh: false, pantry: false };
-  let V, ings = [];
+  let V, ings = [], shops = [];
 
   function visible() {
     return ings.filter((g) => (!st.missing || !g.name_fi || !g.name_en) && (!st.fresh || g.perishable) && (!st.pantry || g.pantry)
@@ -19,6 +19,9 @@
         h("span", { class: "badges" },
           g.perishable ? h("span", { class: "badge fresh" }, "⏳ ", L.t("perishable", { inline: true })) : null,
           g.pantry ? h("span", { class: "badge pantry" }, L.t("pantry", { inline: true })) : null,
+          g.per_person ? h("span", { class: "badge", title: L.both("per_person") }, "👤") : null,
+          (g.shops || []).some((id) => !shops.find((s) => s.id === id)?.main)
+            ? h("span", { class: "badge" }, "🏪 ", g.shops.map((id) => { const s = shops.find((x) => x.id === id); return s ? L.text(s.name_fi, s.name_en) : ""; }).join(", ")) : null,
           unit && unit.key ? h("span", { class: "badge" }, (g.pack_size ? `📦 ${L.num(g.pack_size)} ` : "") + (unit.fi === unit.en ? unit.fi : `${L.text(unit.fi, unit.en)}`)) : null,
           h("span", { class: "badge used" }, g.used ? `${L.tt("used_in")}: ${g.used}` : L.tt("unused")))));
   }
@@ -50,7 +53,7 @@
   }
 
   async function load() {
-    try { [V, { ingredients: ings }] = await Promise.all([vocab(), api.get("/api/ingredients")]); }
+    try { [V, { ingredients: ings, shops }] = await Promise.all([vocab(), api.get("/api/ingredients")]); }
     catch (e) { toast(e.message, true); return; }
     showOffline($("main"));
     render();

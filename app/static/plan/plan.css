@@ -134,8 +134,8 @@ dialog.picker form { max-height: calc(90vh - 40px); grid-template-rows: auto aut
 .matrix .mday { font-weight: 600; font-size: 14.5px; }
 .mcell { display: flex; flex-wrap: wrap; gap: 4px; }
 .mcell.none { color: var(--muted); padding-left: 6px; }
-.who { min-height: 34px; padding: 3px 10px; font-size: 13.5px; border-radius: 999px; color: var(--muted); text-decoration: line-through; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; }
-.who.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); font-weight: 600; text-decoration: none; }
+.mcell .who { color: var(--muted); text-decoration: line-through; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; }
+.mcell .who.on { text-decoration: none; }
 
 /* special food */
 .specials { display: grid; gap: 10px; }
@@ -149,5 +149,5 @@ dialog.picker form { max-height: calc(90vh - 40px); grid-template-rows: auto aut
 .specials .actions .spacer { flex: 1; }
 @media (max-width: 560px) {
   .matrix .mrow { grid-template-columns: 52px minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
-  .who { padding: 3px 8px; font-size: 13px; }
+  .mcell .who { padding: 3px 8px; font-size: 13px; }
 }

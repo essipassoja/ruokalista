@@ -39,6 +39,7 @@
       <a href="#s-holidays" data-t="holidays"></a>
       <a href="#s-food" data-t="holiday_food"></a>
       <a href="#s-calendar" data-t="calendar"></a>
+      <a href="#s-shops" data-t="shops"></a>
       <a href="#s-store" data-t="store_order"></a>
       <a href="#s-lang" data-t="language"></a>
     </nav>
@@ -107,6 +108,13 @@
         <label class="field"><span data-t="calendar_words"></span>
           <input type="text" id="calendar_words" maxlength="300"><small data-t="calendar_words_hint"></small></label>
         <p class="hint" id="calStatus"></p>
+      </fieldset>
+
+      <fieldset class="panel" id="s-shops">
+        <legend data-t="shops"></legend>
+        <p class="hint" data-t="shops_hint"></p>
+        <div id="shops" class="shops"></div>
+        <button type="button" id="addShop">+ <span data-t="add_shop" data-inline></span></button>
       </fieldset>
 
       <fieldset class="panel" id="s-store">

@@ -97,21 +97,34 @@ class Store:
         self.db = db
 
     # ---------------- ingredient dictionary ----------------
+    def _shops_of(self) -> dict[int, list[int]]:
+        """{ingredient id: shop ids, the usual one first}; an item with none is bought in the main shop."""
+        out: dict[int, list[int]] = {}
+        for r in self.db.query("SELECT ingredient_id, shop_id FROM ingredient_shops ORDER BY ingredient_id, pos, shop_id"):
+            out.setdefault(r["ingredient_id"], []).append(r["shop_id"])
+        return out
+
+    def main_shop(self) -> int:
+        rows = self.db.query("SELECT id FROM shops ORDER BY main DESC, pos, id LIMIT 1")
+        return rows[0]["id"] if rows else 1
+
+    def _flags(self, r: dict, shops: dict[int, list[int]], main: int) -> dict:
+        r["perishable"], r["pantry"], r["per_person"] = bool(r["perishable"]), bool(r["pantry"]), bool(r["per_person"])
+        r["shops"] = shops.get(r["id"]) or [main]
+        return r
+
     def ingredients(self) -> list[dict]:
         rows = self.db.query(
             "SELECT i.*, (SELECT COUNT(DISTINCT recipe_id) FROM recipe_items r WHERE r.ingredient_id=i.id) AS used "
             "FROM ingredients i ORDER BY CASE WHEN name_fi='' THEN name_en ELSE name_fi END COLLATE NOCASE")
-        for r in rows:
-            r["perishable"], r["pantry"] = bool(r["perishable"]), bool(r["pantry"])
-        return rows
+        shops, main = self._shops_of(), self.main_shop()
+        return [self._flags(r, shops, main) for r in rows]
 
     def ingredient(self, ing_id) -> dict:
         rows = self.db.query("SELECT * FROM ingredients WHERE id=?", (_id(ing_id, "id"),))
         if not rows:
             raise ValueError("Ainesosaa ei löydy / Ingredient not found")
-        r = rows[0]
-        r["perishable"], r["pantry"] = bool(r["perishable"]), bool(r["pantry"])
-        return r
+        return self._flags(rows[0], self._shops_of(), self.main_shop())
 
     def _same_name(self, c, ing_id, fi: str, en: str):
         """An ingredient with the same name (ignoring case and ä/ö) would be a duplicate."""
@@ -129,16 +142,29 @@ class Store:
         _names(fi, en, "nimi", "name")
         values = (fi, en, _choice(d, "section", vocab.SECTIONS, "other"),
                   _choice(d, "buy_unit", vocab.UNITS, ""), _bool(d, "perishable"), _bool(d, "pantry"),
-                  _number(d, "pack_size", 0.01, 100000, optional=True))
+                  _number(d, "pack_size", 0.01, 100000, optional=True), _bool(d, "per_person"))
+        shops = d.get("shops")                  # left out: the shops stay as they were
+        if shops is not None:
+            if not isinstance(shops, list) or not shops:
+                raise ValueError("Valitse ainakin yksi kauppa / Choose at least one shop")
+            shops = list(dict.fromkeys(_id(x, "shops") for x in shops))
         ing_id = _id(d["id"], "id") if d.get("id") else None
         with self.db.tx() as c:
             self._same_name(c, ing_id, fi, en)
+            if shops is not None:
+                known = {r[0] for r in c.execute("SELECT id FROM shops")}
+                if set(shops) - known:
+                    raise ValueError("Kauppaa ei löydy / Shop not found")
             if ing_id is None:
-                ing_id = c.execute("INSERT INTO ingredients(name_fi, name_en, section, buy_unit, perishable, pantry, pack_size) "
-                                   "VALUES(?,?,?,?,?,?,?)", values).lastrowid
+                ing_id = c.execute("INSERT INTO ingredients(name_fi, name_en, section, buy_unit, perishable, pantry, pack_size, "
+                                   "per_person) VALUES(?,?,?,?,?,?,?,?)", values).lastrowid
             elif not c.execute("UPDATE ingredients SET name_fi=?, name_en=?, section=?, buy_unit=?, perishable=?, "
-                               "pantry=?, pack_size=? WHERE id=?", (*values, ing_id)).rowcount:
+                               "pantry=?, pack_size=?, per_person=? WHERE id=?", (*values, ing_id)).rowcount:
                 raise ValueError("Ainesosaa ei löydy / Ingredient not found")
+            if shops is not None:
+                c.execute("DELETE FROM ingredient_shops WHERE ingredient_id=?", (ing_id,))
+                c.executemany("INSERT INTO ingredient_shops(ingredient_id, shop_id, pos) VALUES(?,?,?)",
+                              [(ing_id, s, i) for i, s in enumerate(shops)])
         return self.ingredient(ing_id)
 
     def delete_ingredient(self, ing_id) -> dict:

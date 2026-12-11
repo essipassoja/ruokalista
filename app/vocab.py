@@ -55,9 +55,16 @@ SECTIONS = [
     ("canned", "Säilykkeet", "Canned food"),
     ("drinks", "Juomat", "Drinks"),
     ("baby", "Vauvanruoat", "Baby food"),
-    ("household", "Koti ja hygienia", "Household"),
+    ("baby_care", "Vauvatarvikkeet", "Baby care"),
+    ("hygiene", "Hygienia", "Toiletries"),
+    ("cleaning", "Siivous ja pyykki", "Cleaning and laundry"),
+    ("household", "Kodintarvikkeet", "Household"),
+    ("pharmacy", "Apteekki ja terveys", "Pharmacy and health"),
+    ("clothes", "Vaatteet", "Clothes"),
     ("other", "Muut", "Other"),
 ]
+# sections of things that aren't food: not offered as recipe ingredients
+NON_FOOD = {"baby_care", "hygiene", "cleaning", "household", "pharmacy", "clothes"}
 
 # Units: key, Finnish, English, kind, size in the kind's base unit (g or ml).
 # Units of the same kind can be converted and added together; "count" units cannot.
@@ -101,7 +108,7 @@ def as_json() -> dict:
         "day_types": pick(DAY_TYPES),
         "seasons": pick(SEASONS),
         "main_ingredients": pick(MAIN_INGREDIENTS),
-        "sections": pick(SECTIONS),
+        "sections": [{"key": k, "fi": fi, "en": en, "food": k not in NON_FOOD} for k, fi, en in SECTIONS],
         "units": [{"key": k, "fi": fi, "en": en, "kind": kind, "size": size}
                   for k, fi, en, kind, size in UNITS],
     }

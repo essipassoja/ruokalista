@@ -214,7 +214,7 @@
   /** Confirm week: the grocery list is made, regular items are offered, then the list opens. */
   async function confirmWeek() {
     if (!(await call("/api/plan/status", { id: D.plan.id, confirmed: true }))) return;
-    await regularsDialog(D.plan.id);
+    await moreDialog(D.plan.id);
     location.href = "/groceries?plan=" + D.plan.id;
   }
 
