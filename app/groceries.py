@@ -108,13 +108,26 @@ class Groceries:
         return (date.fromisoformat(p["start"]) + timedelta(days=7 if p["shop_day"] == "sat" else 6)).isoformat()
 
     def default_plan(self) -> int | None:
-        """The confirmed plan we're shopping for now: the first one that hasn't ended, else the latest."""
-        today = self.settings.today().isoformat()
+        """The confirmed plan we're shopping for now: the latest one whose shopping day has come, so on a
+        Saturday shared by two periods it's the new one. Once that one is over, or everything on its
+        list is ticked, it's the next one (if there is one)."""
+        today = self.settings.today()
         rows = self.db.query("SELECT id, start, shop_day FROM plans WHERE status='confirmed' ORDER BY start")
-        for p in rows:
-            if self._end(p) >= today:
-                return p["id"]
-        return rows[-1]["id"] if rows else None
+        if not rows:
+            return None
+        begun = [p for p in rows
+                 if date.fromisoformat(p["start"]) - timedelta(days=0 if p["shop_day"] == "sat" else 1) <= today]
+        coming = rows[len(begun):]
+        if not begun:
+            return coming[0]["id"]
+        now = begun[-1]
+        if coming and (self._end(now) < today.isoformat() or self._all_bought(now["id"])):
+            return coming[0]["id"]
+        return now["id"]
+
+    def _all_bought(self, plan_id: int) -> bool:
+        lines = [ln for ln in self.lines(plan_id)[1] if not ln["pantry"]]      # pantry: only "check at home"
+        return bool(lines) and all(ln["ticked"] for ln in lines)
 
     # ================================================================ the lines
     def _ingredients(self) -> dict[int, dict]:

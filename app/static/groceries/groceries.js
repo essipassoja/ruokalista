@@ -21,6 +21,10 @@
   const shopById = (id) => D.shops.find((s) => s.id === id);
   const mainShop = () => D.shops.find((s) => s.main) || D.shops[0];
 
+  // the day the list was last chosen: a page left open on the phone must not stay on last week's list
+  const dayNow = () => new Date().toDateString();
+  let day = dayNow();
+
   function take(v) {
     lastJson = JSON.stringify(v);
     D = v;
@@ -30,16 +34,20 @@
   async function load(planId) {
     try {
       take(await api.get("/api/groceries" + (planId ? "?plan=" + planId : "")));
+      day = dayNow();
     } catch (e) { $("main").replaceChildren(h("p", { class: "empty" }, e.message)); return; }
-    if (D.plan) history.replaceState(null, "", "/groceries?plan=" + D.plan.id + location.hash);
   }
 
-  /** The list again, quietly: someone else may have ticked something. */
+  /** The list again, quietly: someone else may have ticked something. On a new day the server
+   *  chooses the week again. */
   async function refresh() {
     if (!D?.plan || busy || arranging || document.querySelector("dialog[open]") || document.visibilityState !== "visible") return;
     try {
-      const v = await api.get("/api/groceries?plan=" + D.plan.id);
-      if (!busy && JSON.stringify(v) !== lastJson) take(v);
+      const today = dayNow();
+      const v = await api.get("/api/groceries" + (today === day ? "?plan=" + D.plan.id : ""));
+      if (busy) return;
+      day = today;
+      if (JSON.stringify(v) !== lastJson) take(v);
     } catch { /* offline for a moment: try again next time */ }
   }
 
@@ -383,7 +391,10 @@
     L.onChange(() => { fillList(); unitOptions($("unit"), $("unit").value); if (D) render(); });
     setInterval(refresh, POLL_MS);
     document.addEventListener("visibilitychange", refresh);
-    await load(new URLSearchParams(location.search).get("plan"));
+    // The address used to keep the week that was shown, and phones reopen the last address: the
+    // page always starts from the week we're shopping for, other weeks are behind the arrows.
+    if (location.search) history.replaceState(null, "", "/groceries" + location.hash);
+    await load();
     if (location.hash === "#regulars") regularsManager().catch((e) => toast(e.message, true));
   });
 })();

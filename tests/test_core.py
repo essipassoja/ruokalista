@@ -960,6 +960,39 @@ class GroceryTest(PlannerTest):
         ln = self.line(self.g.view(pid), "Test fish", "extra")
         self.assertEqual((ln["amounts"][0]["packs"], ln["amounts"][0]["pack"]), (2, 400))
 
+    def test_which_week_is_shown(self):
+        from unittest import mock
+        salty = self.store.save_recipe({"name_fi": "Suolainen", "portions": 4, "keeps_days": 1, "items": [
+            {"ingredient_id": self.salt, "amount": 1, "unit": "tl"}]})["id"]
+
+        def plan(start):
+            pid = self.planner.create({"start": start, "suggest": False})["plan"]["id"]
+            self.g.add({"plan": pid, "ingredient_id": self.milk})
+            # salt is a pantry item: only "check at home", so it needn't be ticked
+            self.planner.save_session({"plan_id": pid, "recipe_id": salty, "slots": [{"date": start, "meal": "dinner"}]})
+            self.planner.set_status({"id": pid, "confirmed": True})
+            return pid
+
+        def shown(day):
+            with mock.patch.object(self.settings, "today", return_value=date.fromisoformat(day)):
+                return self.g.view()["plan"]["id"]
+        old = plan("2027-01-16")
+        self.assertEqual([shown(d) for d in ("2027-01-10", "2027-01-20", "2027-01-23", "2027-02-10")], [old] * 4)
+        new = plan("2027-01-23")
+        self.assertEqual(shown("2027-01-22"), old)
+        self.assertEqual(shown("2027-01-23"), new)              # the Saturday both periods share
+        self.assertEqual(shown("2027-01-25"), new)
+        milk = self.line(self.g.view(old), "Milk")
+        self.g.tick({"plan": old, "key": milk["key"], "ticked": True})
+        self.assertEqual(shown("2027-01-20"), new)              # everything bought: the next list
+        self.g.tick({"plan": new, "key": self.line(self.g.view(new), "Milk")["key"], "ticked": True})
+        self.assertEqual(shown("2027-01-25"), new)              # no next list: stays
+        later = plan("2027-02-13")
+        self.assertEqual(shown("2027-02-05"), later)            # a gap between periods
+        self.settings.save({"settings": {"shop_day": "fri"}})
+        friday = plan("2027-02-20")
+        self.assertEqual((shown("2027-02-18"), shown("2027-02-19")), (later, friday))
+
     def test_regular_items(self):
         reg = self.g.save_regular({"ingredient_id": self.milk, "amount": 2, "unit": "l", "every": "week"})["regulars"]
         coffee = self.g.save_regular({"text_fi": "Kahvi", "text_en": "Coffee", "amount": 1, "unit": "pkt", "every": "2weeks"})
