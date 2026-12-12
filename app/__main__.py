@@ -5,11 +5,10 @@ import argparse
 import logging
 import signal
 import sys
-from pathlib import Path
 
 from . import config
 from .db import DB
-from .seed import load_seed_recipes, seed_ingredients, seed_shop_items
+from .seed import seed_ingredients, seed_shop_items
 from .server import App, make_server
 from .settings import Settings
 from .store import Store
@@ -31,10 +30,6 @@ def main():
     if seed_shop_items(db):
         logging.info("everyday non-food items added to the dictionary")
     store = Store(db)
-    # recipes from the one-time bulk import, if its file is next to the database
-    added = load_seed_recipes(db, store, Path(cfg.db_path).parent / "seed_recipes.json")
-    if added:
-        logging.info("%d recipes added from seed_recipes.json", added)
     settings = Settings(db, cfg.tz)
     settings.warm_calendar()            # read the calendars while the server starts
     httpd = make_server(App(cfg, store, settings))

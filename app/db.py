@@ -294,6 +294,11 @@ class DB:
             c.execute("INSERT INTO meta(key, value) VALUES(?, ?) "
                       "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
 
+    def copy_to(self, path: Path | str):
+        """A complete copy in one file (no -wal file beside it), also while the app is in use."""
+        with self._lock:
+            self._conn.execute("VACUUM INTO ?", (str(path),))
+
     def close(self):
         with self._lock:
             self._conn.close()

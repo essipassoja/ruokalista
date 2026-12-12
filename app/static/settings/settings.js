@@ -299,6 +299,9 @@
       touch(); drawPeriods();
       $("periods").lastChild?.querySelector("input")?.focus();
     };
+    // not a setting: choosing it doesn't leave anything to save
+    $("exportPhotos").addEventListener("input", (e) => e.stopPropagation());
+    $("exportPhotos").onchange = (e) => { $("exportShare").href = "/api/export?what=share" + (e.target.checked ? "" : "&photos=0"); };
     window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
     L.onChange(() => { if (D) { render(); drawDays(); } });
     load();

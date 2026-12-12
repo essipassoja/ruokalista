@@ -70,7 +70,7 @@ the whole recipe, tick off ingredients and steps, timers taken from steps ("simm
 and a **camera button** for taking a photo of the food (see below).
 
 ### Photos
-- **Only our own photos.** The app never fetches or copies pictures from websites: not in the bulk import, not in
+- **Only our own photos.** The app never fetches or copies pictures from websites: not in
   import from a web address, not anywhere else.
 - Taken with the phone's camera from the cooking view (or chosen from the phone's photos) and saved to that recipe,
   with the date it was cooked.
@@ -370,17 +370,15 @@ Things we buy that don't come from recipes: breakfast foods, milk, bread, coffee
 
 ## 9. Getting our recipes in
 
-- **One-time bulk import, done by Claude while building the app.** Put screenshots in `import/` and/or
-  links in `import/urls.txt`. Claude copies them out, translates both ways, links ingredients to the
-  dictionary (spoils easily, store section), suggests category / day type / season / tags, and writes
-  `data/seed_recipes.json`, which the app loads once. We check and fix them in the app.
+- Our first 53 recipes came in a **one-time bulk import** while the app was being built. Its code has been removed; a copy
+  of the recipes now moves from one Ruokalista to another with **Settings → Backup and sharing** (`app/export.py`).
 - **New recipes in the app**: a form with Finnish and English side by side, or **import from a web address**, which reads
   the recipe data (schema.org/Recipe) that most recipe sites include (Valio, K-Ruoka, Kotikokki, Yhteishyvä…).
   The second language is then filled in by hand.
 - **Paste from Claude**: Claude on the phone turns a screenshot, photo or idea into a set format, which is pasted into the
   new recipe form. Chosen over connecting Claude to the app directly, which would need a public address for the Pi.
 - No way of importing brings pictures: recipes get photos only when we take our own.
-- `import/` and the seed file stay **out of git**: they hold recipes copied from other people's websites.
+- `import/` and `data/` stay **out of git**: they hold recipes copied from other people's websites.
 
 ## 10. Pages
 
@@ -413,7 +411,7 @@ What we've cooked before comes from confirmed plans.
 
 1. **Basics**: project layout as in sahkovahti, database, ingredient dictionary, recipes (add, edit, browse),
    cooking view, both languages. Running on the Pi with `tailscale serve`.
-2. **Bulk import** of our screenshots and links. *Done: 53 recipes in `data/seed_recipes.json`.*
+2. **Bulk import** of our screenshots and links. *Done: 53 recipes; the import code has since been removed.*
 3. **Settings and calendar**: members, lunch days, holidays and periods, Google Calendar, summer/winter mode.
    *Done together with step 1; regular items and holiday food settings come with their own steps.*
 4. **Planner**: sessions, leftovers and lunches, rules, suggesting, editing, baking, guests, confirming. *Done; holiday food comes in step 6, the grocery list from a confirmed week in step 5.*

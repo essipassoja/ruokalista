@@ -42,6 +42,7 @@
       <a href="#s-shops" data-t="shops"></a>
       <a href="#s-store" data-t="store_order"></a>
       <a href="#s-lang" data-t="language"></a>
+      <a href="#s-data" data-t="export_data"></a>
     </nav>
 
     <div class="settings-main" id="main">
@@ -133,6 +134,18 @@
         <legend data-t="language"></legend>
         <div class="field"><span data-t="default_lang"></span><div class="control seg" id="langSeg" role="radiogroup"></div>
           <small data-t="default_lang_hint"></small></div>
+      </fieldset>
+
+      <fieldset class="panel" id="s-data">
+        <legend data-t="export_data"></legend>
+        <h3 data-t="export_all"></h3>
+        <p class="hint" data-t="export_all_hint"></p>
+        <a class="btn" href="/api/export?what=all" download>⬇ <span data-t="export_all_btn" data-inline></span></a>
+        <h3 data-t="export_share"></h3>
+        <p class="hint" data-t="export_share_hint"></p>
+        <label class="check"><input type="checkbox" id="exportPhotos" checked><span data-t="export_photos"></span></label>
+        <a class="btn" id="exportShare" href="/api/export?what=share" download>⬇ <span data-t="export_share_btn" data-inline></span></a>
+        <p class="hint" data-t="export_use_hint"></p>
       </fieldset>
 
       <p class="error" id="error" role="alert" hidden></p>
