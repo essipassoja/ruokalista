@@ -254,6 +254,8 @@ const T = {
   unlock: ["Avaa lukitus", "Unlock"],
   swap: ["Vaihda toiseen ehdotukseen", "Swap for another suggestion"],
   edit_meal: ["Muokkaa", "Edit"],
+  edit_side: ["Muokkaa lisuketta", "Edit the side dish"],
+  side_follows: ["Tehdään ja syödään pääruoan kanssa.", "Cooked and eaten with its main dish."],
   remove_meal: ["Poista", "Remove"],
   remove_leftovers: ["Poista tähteet tästä", "Remove the leftovers from here"],
   extra_run: ["Lisäkauppareissu", "Extra grocery run"],

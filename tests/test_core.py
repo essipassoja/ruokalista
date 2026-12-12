@@ -542,6 +542,19 @@ class SideDishTest(PlannerTest):
         v = self.planner.delete_session({"id": main["id"]})
         self.assertNotIn(side["id"], {x["id"] for x in v["plan"]["sessions"]})
 
+    def test_side_has_its_own_amount(self):
+        plan = self.plan()
+        side = next(x for x in plan["sessions"] if x["side_of"])
+        main = next(x for x in plan["sessions"] if x["id"] == side["side_of"])
+        body = {k: side[k] for k in ("id", "recipe_id", "cook_date", "slots")}
+        by = {x["id"]: x for x in self.planner.save_session({**body, "scale": "2"})["plan"]["sessions"]}
+        self.assertEqual((by[side["id"]]["scale"], by[side["id"]]["slots"]), (2.0, main["slots"]))
+        self.assertEqual((by[main["id"]]["scale"], by[main["id"]]["scale_set"]), (main["scale"], False))
+        # the main is changed: the side keeps its amount
+        v = self.planner.save_session({**{k: main[k] for k in ("id", "recipe_id", "cook_date")}, "slots": main["slots"][:1], "scale": "1"})
+        self.check_sides(v["plan"])
+        self.assertEqual(next(x for x in v["plan"]["sessions"] if x["id"] == side["id"])["scale"], 2.0)
+
     def test_choose_swap_and_suggest_a_side(self):
         plan = self.plan()
         main = next(x for x in plan["sessions"] if x["recipe_id"] in self.mains)

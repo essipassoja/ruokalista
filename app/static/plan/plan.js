@@ -316,6 +316,7 @@
       h("span", { class: "sidebtns" },
         h("button", { type: "button", class: "icon ghost small", title: L.both("swap_side"), onclick: () => call("/api/plan/session/swap", { id: x.id }) }, "⟳"),
         h("button", { type: "button", class: "icon ghost small", title: L.both("change_side"), onclick: () => changeSession(x) }, "⇄"),
+        h("button", { type: "button", class: "icon ghost small", title: L.both("edit_side"), onclick: () => editSession(x) }, "✎"),
         h("button", { type: "button", class: "icon ghost small danger", title: L.both("remove_side"), onclick: () => call("/api/plan/session/delete", { id: x.id }) }, "✕")),
       warnList(x.warnings));
   }
@@ -556,20 +557,23 @@
     });
   }
 
-  /** Change a session: recipe, the day it's cooked, which meals it covers, the amount. */
+  /** Change a session: recipe, the day it's cooked, which meals it covers, the amount.
+   *  A side dish: only the recipe and the amount, its day and meals are its main's. */
   function editSession(s) {
     const extra = EXTRAS.includes(s.recipe.category);
     let recipeId = s.recipe_id;
     const name = h("div", { class: "pname" }, recipeName(s.recipe));
     const change = h("button", { type: "button", class: "small", onclick: async () => {
       const id = await pickRecipe({ categories: [s.recipe.category], session: s.id, date: s.slots[0]?.date, meal: s.slots[0]?.meal,
-        filter: s.recipe.category === "food" ? notSide : null });
+        filter: s.side_of ? isSide : s.recipe.category === "food" ? notSide : null });
       if (id) { recipeId = id; name.replaceChildren(recipeName(R[id])); }
     } }, L.t("change_recipe", { inline: true }));
     const scale = h("input", { type: "text", inputmode: "decimal", value: s.scale_set ? L.num(s.scale) : "", placeholder: `${L.num(s.scale)} (${L.tt("amount_hint").split(".")[0].toLowerCase()})` });
     const fields = [];
     let cookSel, boxes = [];
-    if (extra) {
+    if (s.side_of) {
+      fields.push(h("p", { class: "hint" }, L.t("side_follows")));
+    } else if (extra) {
       cookSel = h("select", {}, h("option", { value: "" }, L.tt("sometime")),
         D.frame.days.map((d) => h("option", { value: d.date, selected: d.date === s.cook_date }, dayLabel(d.date))));
       fields.push(h("label", { class: "field" }, L.t("cook_day"), cookSel));
@@ -580,15 +584,16 @@
       const drawCovers = () => {
         const from = cookSel.value;
         const until = new Date(dd(from).getTime() + (Math.max(s.recipe.keeps_days, 1) + 1) * 864e5).toISOString().slice(0, 10);
-        boxes = all.filter((x) => x.date >= from && x.date <= until).map((x) => {
-          const on = s.slots.some((y) => y.date === x.date && y.meal === x.meal);
-          const cb = h("input", { type: "checkbox", checked: on });
-          cb.slot = { date: x.date, meal: x.meal };
+        const covered = (x) => s.slots.some((y) => y.date === x.date && y.meal === x.meal);
+        // meals it already covers stay on the list even past its keeping time, so saving never drops them
+        boxes = all.filter((x) => x.date >= from && (x.date <= until || covered(x))).map((x) => {
+          const cb = h("input", { type: "checkbox", checked: covered(x) });
           const others = x.sessions.filter((id) => id !== s.id).map(sessionById).filter(Boolean);
-          return h("label", { class: "check" }, cb, h("span", {}, dayLabel(x.date), " ", mealName(x.meal),
-            others.length ? h("small", {}, others.map((o) => L.text(o.recipe.name_fi, o.recipe.name_en)).join(", ")) : null));
+          // the meal is kept beside the box, not on it: an element's own "slot" property only holds text
+          return { cb, slot: { date: x.date, meal: x.meal }, el: h("label", { class: "check" }, cb, h("span", {}, dayLabel(x.date), " ", mealName(x.meal),
+            others.length ? h("small", {}, others.map((o) => L.text(o.recipe.name_fi, o.recipe.name_en)).join(", ")) : null)) };
         });
-        covers.replaceChildren(...boxes);
+        covers.replaceChildren(...boxes.map((b) => b.el));
       };
       cookSel.onchange = drawCovers;
       drawCovers();
@@ -596,7 +601,7 @@
     }
     const dlg = h("dialog", {},
       h("form", { method: "dialog" },
-        h("h2", {}, L.t("edit_meal")),
+        h("h2", {}, L.t(s.side_of ? "edit_side" : "edit_meal")),
         h("div", { class: "row" }, name, change),
         ...fields,
         h("label", { class: "field" }, L.t("amount"), scale, h("small", {}, L.t("amount_hint"))),
@@ -605,11 +610,11 @@
           h("button", { type: "submit", class: "primary" }, L.t("save", { inline: true })))));
     dlg.querySelector("form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const slots = extra ? [] : boxes.map((b) => b.querySelector("input")).filter((cb) => cb.checked).map((cb) => cb.slot);
+      const slots = s.side_of ? s.slots : extra ? [] : boxes.filter((b) => b.cb.checked).map((b) => b.slot);
       const changed = recipeId !== s.recipe_id && !s.side_of;
       const btn = dlg.querySelector("button[type=submit]");
       btn.disabled = true;          // the Pi can take a moment: show the press was noticed
-      const ok = await call("/api/plan/session/save", { id: s.id, recipe_id: recipeId, cook_date: cookSel.value || null, slots,
+      const ok = await call("/api/plan/session/save", { id: s.id, recipe_id: recipeId, cook_date: cookSel ? cookSel.value || null : s.cook_date, slots,
         scale: scale.value.trim() || null, locked: true, ask_side: changed });
       btn.disabled = false;
       if (ok) {
