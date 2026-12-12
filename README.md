@@ -82,6 +82,13 @@ gets learned along the way. The full plan is in [PLAN.md](PLAN.md).
   ingredients that weren't found are chosen from the list. No pictures. Pages that don't include recipe data
   (e.g. Martat's) can't be imported. The Pi only fetches public pages, never addresses in the home network.
 
+- **Paste from Claude** (new recipe → 📋): for screenshots, photos, cookbooks and ideas. Copy the instructions from the
+  window once and give them to Claude, best as the instructions of a project in the Claude app. Then send it a recipe,
+  and paste the answer into the app: both languages, ingredients, steps and planning details are filled in for checking.
+  Ingredients are matched only by exact name; ones we don't have are marked red and can be added with a tap. The
+  instructions include our ingredient list, so copy them again when many ingredients have been added. The app itself
+  sends nothing to Claude, and needs no API key.
+
 Everything in [PLAN.md](PLAN.md) § 12 is built. Showing today's menu on sahkovahti's front page needs a small change
 in sahkovahti, reading `/api/today`. See [PLAN.md](PLAN.md) § 12.
 
@@ -154,6 +161,8 @@ All JSON. Changes are `POST` with `Content-Type: application/json`.
 | `POST /api/recipes/favourite` | `{"id": N, "favourite": true}` |
 | `POST /api/recipes/delete` | `{"id": N}`; its photos are deleted too |
 | `POST /api/recipes/import` | `{"url"}`: a draft recipe from a web page, not saved |
+| `GET /api/recipes/paste-help` | `{"text"}`: the instructions for Claude, with our ingredient list |
+| `POST /api/recipes/paste` | `{"text"}`: a draft recipe from Claude's answer, not saved |
 | `GET /api/ingredients` | the ingredient dictionary, with how many recipes use each |
 | `POST /api/ingredients/save` | add or change an ingredient |
 | `POST /api/ingredients/delete` | `{"id": N}`; refused while a recipe uses it |
@@ -210,6 +219,7 @@ app/
   groceries.py     the grocery list: adding amounts up, units, regular and own items, ticks
   photos.py        our own photos, as files next to the database
   webimport.py     a recipe from a web address (schema.org/Recipe)
+  pasteimport.py   a recipe pasted from Claude, and the instructions for writing one
   holidays.py      Finnish public holidays and holiday food dates for any year
   holiday_food.py  holidays with their own food: built-in and our own, holiday meals
   ical.py          calendars from iCal addresses (copied from sahkovahti)

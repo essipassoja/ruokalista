@@ -375,7 +375,9 @@ Things we buy that don't come from recipes: breakfast foods, milk, bread, coffee
 - **New recipes in the app**: a form with Finnish and English side by side, or **import from a web address**, which reads
   the recipe data (schema.org/Recipe) that most recipe sites include (Valio, K-Ruoka, Kotikokki, Yhteishyvä…).
   The second language is then filled in by hand.
-- Neither way of importing brings pictures: recipes get photos only when we take our own.
+- **Paste from Claude**: Claude on the phone turns a screenshot, photo or idea into a set format, which is pasted into the
+  new recipe form. Chosen over connecting Claude to the app directly, which would need a public address for the Pi.
+- No way of importing brings pictures: recipes get photos only when we take our own.
 - `import/` and the seed file stay **out of git**: they hold recipes copied from other people's websites.
 
 ## 10. Pages

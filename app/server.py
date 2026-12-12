@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlparse
 
 from datetime import date
 
-from . import vocab
+from . import pasteimport, vocab
 from .config import Config
 from .groceries import Groceries
 from .photos import Photos
@@ -99,6 +99,12 @@ class App:
         if not isinstance(url, str) or not url.strip():
             raise ValueError("Anna osoite / Give the address")
         return import_recipe(url, self.store.ingredients())
+
+    def paste_help(self, _q):
+        return {"text": pasteimport.instructions(self.store.ingredients())}
+
+    def paste_recipe(self, _q, body):
+        return pasteimport.draft(body.get("text"), self.store.ingredients())
 
     def favourite(self, _q, body):
         return self.store.set_favourite(body.get("id"), body.get("favourite"))
@@ -238,14 +244,14 @@ class App:
 
     ROUTES = {
         "/api/vocab": "vocab", "/api/ingredients": "ingredients", "/api/shops": "shops", "/api/recipes": "recipes",
-        "/api/recipe": "recipe", "/api/settings": "settings_page", "/api/prefs": "prefs", "/api/days": "days", "/api/holidays": "food_holidays", "/api/today": "today",
+        "/api/recipe": "recipe", "/api/recipes/paste-help": "paste_help", "/api/settings": "settings_page", "/api/prefs": "prefs", "/api/days": "days", "/api/holidays": "food_holidays", "/api/today": "today",
         "/api/plan": "plan", "/api/plan/candidates": "plan_candidates",
         "/api/groceries": "grocery_list", "/api/groceries/regulars": "plan_regulars", "/api/groceries/more": "grocery_more", "/api/regulars": "regulars",
     }
     POST_ROUTES = {
         "/api/ingredients/save": "save_ingredient", "/api/ingredients/delete": "delete_ingredient",
         "/api/recipes/save": "save_recipe", "/api/recipes/delete": "delete_recipe",
-        "/api/recipes/favourite": "favourite", "/api/recipes/import": "import_recipe", "/api/settings/save": "save_settings",
+        "/api/recipes/favourite": "favourite", "/api/recipes/import": "import_recipe", "/api/recipes/paste": "paste_recipe", "/api/settings/save": "save_settings",
         "/api/plan/create": "plan_create", "/api/plan/delete": "plan_delete", "/api/plan/suggest": "plan_suggest",
         "/api/plan/people": "plan_people", "/api/plan/specials": "plan_specials", "/api/plan/status": "plan_status", "/api/plan/day": "plan_day",
         "/api/plan/session/save": "session_save", "/api/plan/session/delete": "session_delete",

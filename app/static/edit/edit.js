@@ -127,6 +127,8 @@
   function picker(row, onPicked) {
     const input = h("input", { type: "text", class: "pick", value: ingName(ING.get(row.ingredient_id)) || row.search || "",
       placeholder: L.both("choose_ingredient"), "aria-autocomplete": "list", role: "combobox", "aria-expanded": "false" });
+    const missing = () => input.classList.toggle("missing", !row.ingredient_id && !!input.value.trim());
+    missing();
     const list = h("ul", { class: "picklist", role: "listbox", hidden: true });
     let options = [], at = 0;
 
@@ -159,18 +161,20 @@
       hide();
       let g = o.g;
       if (o.add) {
-        // the typed text goes into the main language's name; the other one is filled in the dialog
-        g = await ingredientDialog(L.main === "fi" ? { name_fi: o.add } : { name_en: o.add });
+        // a pasted recipe has both names ready; otherwise the typed text goes into the main language's
+        // name, and the other one is filled in the dialog
+        g = await ingredientDialog(row.new && fold(o.add) === fold(row.new.name_fi || row.new.name_en) ? row.new : L.main === "fi" ? { name_fi: o.add } : { name_en: o.add });
         if (!g || g.deleted) { input.focus(); return; }
         ING.set(g.id, g);
       }
       row.ingredient_id = g.id;
       input.value = ingName(g);
+      missing();
       touch();
       onPicked?.(g);
     }
-    input.addEventListener("focus", () => { input.select(); });
-    input.addEventListener("input", () => { row.ingredient_id = null; row.search = input.value; touch(); show(); });
+    input.addEventListener("focus", () => { input.select(); if (!row.ingredient_id && input.value.trim()) show(); });
+    input.addEventListener("input", () => { row.ingredient_id = null; row.search = input.value; missing(); touch(); show(); });
     input.addEventListener("keydown", (e) => {
       if (e.key === "ArrowDown") { e.preventDefault(); if (list.hidden) show(); else { at = Math.min(at + 1, options.length - 1); mark(); } }
       else if (e.key === "ArrowUp") { e.preventDefault(); at = Math.max(at - 1, 0); mark(); }
@@ -358,9 +362,73 @@
     finally { $("importBtn").disabled = false; }
   }
 
+  // ---------------- paste a recipe written by Claude ----------------
+  /** Copies text. The clipboard API only works over https, so on the home address the old way is used;
+   *  the text box must be inside the open window, which keeps focus to itself. */
+  async function copyText(text, host) {
+    try { await navigator.clipboard.writeText(text); return true; } catch { /* no https, or not allowed */ }
+    const ta = h("textarea", { class: "offscreen", readonly: true, value: text });
+    host.append(ta);
+    ta.focus();
+    ta.setSelectionRange(0, text.length);
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch { /* shown for copying by hand instead */ }
+    ta.remove();
+    return ok;
+  }
+
+  function pasteDialog() {
+    // read before the tap on "copy": phones only allow copying right at a tap
+    let help = null;
+    const copy = h("button", { type: "button", disabled: true }, L.t("paste_copy", { inline: true }));
+    const byHand = h("textarea", { rows: 4, readonly: true, hidden: true });
+    const box = h("textarea", { rows: 7, spellcheck: "false", autocapitalize: "off", "aria-label": L.both("paste_recipe") });
+    const err = h("p", { class: "error", role: "alert", hidden: true });
+    const fail = (msg) => { err.textContent = msg; err.hidden = !msg; };
+    const use = h("button", { type: "submit", class: "primary" }, L.t("paste_use", { inline: true }));
+    const dlg = h("dialog", { class: "pastedlg" }, h("form", { method: "dialog" },
+      h("h2", {}, L.t("paste_recipe")),
+      h("p", { class: "hint" }, L.t("paste_step1")), h("div", {}, copy), byHand,
+      h("p", { class: "hint" }, L.t("paste_step2")), box, err,
+      h("div", { class: "actions" },
+        h("button", { type: "button", onclick: () => dlg.close() }, L.t("cancel", { inline: true })), use)));
+    api.get("/api/recipes/paste-help").then((d) => { help = d.text; copy.disabled = false; }).catch((e) => fail(e.message));
+    copy.onclick = async () => {
+      if (await copyText(help, dlg)) { toast(L.both("paste_copied")); return; }
+      byHand.value = help;
+      byHand.hidden = false;
+      byHand.select();
+      toast(L.both("paste_copy_failed"), true);
+    };
+    dlg.querySelector("form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      fail("");
+      use.disabled = true;
+      try {
+        const d = await api.post("/api/recipes/paste", { text: box.value });
+        if (dirty && !confirm(L.both("paste_replace"))) return;
+        // a new recipe from the start: nothing stays from what was on the form before
+        rec = { ...d };
+        items = d.items;
+        steps = d.steps.length ? d.steps : [{}];
+        mainByHand = !!d.main_ingredient;
+        fill();
+        touch();
+        redrawAll();
+        dlg.close();
+        toast(L.both(d.unmatched ? "paste_check" : "paste_done"));
+      } catch (ex) { fail(ex.message); }
+      finally { use.disabled = false; }
+    });
+    dlg.addEventListener("close", () => dlg.remove());
+    document.body.append(dlg);
+    dlg.showModal();
+  }
+
   document.addEventListener("DOMContentLoaded", () => {
     $("importRow").hidden = !!recipeId;
     $("importBtn").onclick = importUrl;
+    $("pasteBtn").onclick = () => { if (ready) pasteDialog(); };
     $("form").addEventListener("submit", save);
     $("form").addEventListener("input", touch);
     // Enter in a one-line box shouldn't save the whole recipe half-written

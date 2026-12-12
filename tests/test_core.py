@@ -815,6 +815,39 @@ class WebImportTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No recipe"):
             draft("<html><body>Ei reseptiä</body></html>", "https://example.com", [])
 
+    def test_paste_from_claude(self):
+        from app.pasteimport import EXAMPLE, draft, instructions
+        s = new_store()
+        self.addCleanup(s.db.close)
+        ings = s.ingredients()
+        text = instructions(ings)
+        self.assertIn("Lohifilee | Salmon fillet", text)
+        r = {**EXAMPLE, "name_fi": "Kookoskeitto \u201dtulinen\u201d", "season": "spring", "portions": "1 1/2", "prep_min": None, "source_url": "javascript:x",
+             "ingredients": [{"fi": "lohifilee", "en": "", "amount": "1,5", "unit": "kg"},
+                             {"heading_fi": "Kastike", "heading_en": "Sauce"},
+                             {"fi": "Erikoinen kookosmaito", "en": "Special coconut milk", "amount": 2, "unit": "can", "section": "canned"},
+                             {"fi": "", "en": "salmon fillet", "amount": -1, "unit": "cup"}, "x"]}
+        d = draft("Here you go:\n```json\n" + json.dumps(r, ensure_ascii=False) + "\n```\nEnjoy {it}!", ings)
+        salmon = ing_id(s, "Lohifilee")
+        self.assertEqual([(i.get("ingredient_id"), i.get("amount"), i.get("unit")) for i in d["items"]],
+                         [(salmon, 1.5, "kg"), (None, None, None), (None, 2, "tlk"), (salmon, None, "")])
+        self.assertTrue(d["items"][1]["heading"])
+        self.assertEqual((d["unmatched"], d["items"][2]["new"]),              # never quietly plain milk
+                         (1, {"name_fi": "Erikoinen kookosmaito", "name_en": "Special coconut milk", "section": "canned"}))
+        self.assertEqual((d["name_fi"], d["season"], d["portions"], d["prep_min"], d["source_url"]),
+                         ("Kookoskeitto \u201dtulinen\u201d", "any", 1.5, None, ""))
+        self.assertEqual(d["steps"][0]["text_en"], "Peel and dice the potatoes.")
+        # the draft can be saved once the missing ingredient is chosen
+        d["items"][2]["ingredient_id"] = salmon
+        self.assertEqual(len(s.save_recipe(d)["items"]), 4)
+        # curly quotes from a phone; then what can't be read
+        self.assertEqual(draft('{\u201cname_en\u201d: \u201cSoup\u201d, \u201cingredients\u201d: []}', ings)["name_en"], "Soup")
+        one = json.dumps(EXAMPLE)
+        for bad, why in (("", "Paste the recipe"), ("hello", "No recipe"), (one[:-40], "No recipe"), (one + one, "one recipe at a time"),
+                         ("{" * 5000, "No recipe"), (None, "Paste the recipe")):
+            with self.subTest(bad=str(bad)[:20]), self.assertRaisesRegex(ValueError, why):
+                draft(bad, ings)
+
     def test_never_the_home_network(self):
         from app.webimport import fetch
         for url in ("http://127.0.0.1:8081/", "http://192.168.1.10/", "file:///etc/passwd", "http://localhost/"):

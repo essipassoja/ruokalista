@@ -75,3 +75,8 @@
 .hol-row.on > .bi { font-weight: 650; }
 .hol-row .seg button { min-height: 34px; padding: 2px 10px; font-size: 14px; }
 .import-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+.pick.missing { border-color: var(--bad); }
+/* paste a recipe from Claude */
+dialog.pastedlg { width: min(640px, 96vw); overflow: auto; }
+.pastedlg textarea { width: 100%; }
+.offscreen { position: fixed; top: 0; left: -9999px; width: 10px; height: 10px; }

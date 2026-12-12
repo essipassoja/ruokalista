@@ -2,7 +2,7 @@
 // shop with a weak signal. Everything is network first; the cached copy is used when the Pi can't
 // be reached (or, for the app's own files, is slow to answer: see SLOW_MS). Recipe data is cached too, so recipes opened before can be read offline
 // (pages then show "App not reachable"). Changes are never cached: they need the Pi.
-const CACHE = "ruokalista-v16";
+const CACHE = "ruokalista-v17";
 const SHELL = [
   "/", "/recipes", "/recipes/new", "/ingredients", "/settings", "/plan", "/groceries",
   "/static/recipe/index.html", "/static/edit/index.html",
