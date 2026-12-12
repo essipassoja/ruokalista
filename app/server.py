@@ -18,6 +18,7 @@ from datetime import date
 
 from . import pasteimport, vocab
 from .config import Config
+from .export import Export
 from .groceries import Groceries
 from .photos import Photos
 from .planner import Planner
@@ -110,6 +111,9 @@ class App:
 
     def paste_recipe(self, _q, body):
         return pasteimport.draft(body.get("text"), self.store.ingredients())
+
+    def export(self, q) -> Export:
+        return Export(self.store.db, self.photos, _one(q, "what"), q.get("photos", ["1"])[0] != "0", self.settings.today())
 
     def favourite(self, _q, body):
         return self.store.set_favourite(body.get("id"), body.get("favourite"))
@@ -294,6 +298,25 @@ def _gzip_file(f: Path, _mtime_ns: int) -> bytes:
     return gzip.compress(f.read_bytes(), 9, mtime=0)
 
 
+class Chunks:
+    """Sends a file whose length isn't known beforehand. If the connection breaks, the closing piece
+    is missing and the browser knows that the download failed."""
+
+    def __init__(self, out):
+        self.out = out
+
+    def write(self, data) -> int:
+        if data:
+            self.out.write(b"%x\r\n" % len(data) + bytes(data) + b"\r\n")
+        return len(data)
+
+    def flush(self):
+        self.out.flush()
+
+    def end(self):
+        self.out.write(b"0\r\n\r\n")
+
+
 def make_handler(app: App):
     class Handler(BaseHTTPRequestHandler):
         server_version = "Ruokalista/1.0"
@@ -383,6 +406,8 @@ def make_handler(app: App):
             if self._dispatch(app.ROUTES):
                 return
             path = urlparse(self.path).path
+            if path == "/api/export":
+                return self._export()
             if path.startswith("/photos/"):
                 return self._photo(path.removeprefix("/photos/"))
             rel = page_for(path)
@@ -412,6 +437,27 @@ def make_handler(app: App):
                 ctype += "; charset=utf-8"
             packed = _gzip_file(f, stat.st_mtime_ns) if ctype.endswith("charset=utf-8") else None
             self._send(200, f.read_bytes(), ctype, "no-cache", formatdate(mtime, usegmt=True), packed)
+
+        def _export(self):
+            try:
+                export = app.export(parse_qs(urlparse(self.path).query))
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+            except Exception as e:
+                log.exception("export")
+                return self._json(500, {"error": f"{type(e).__name__}: {e}"})
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", f'attachment; filename="{export.filename}"')
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            after, self.close_connection = self.close_connection, True     # if it's cut short
+            out = Chunks(self.wfile)
+            export.write(out)
+            out.end()
+            self.close_connection = after
 
         def _photo_upload(self):
             """A photo is sent as the JPEG itself (image/jpeg needs a CORS preflight too)."""

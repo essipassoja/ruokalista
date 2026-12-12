@@ -131,22 +131,35 @@ out of the address. Never open the port to the internet: the app has no password
 **Install it like an app:** open the https address, then iPhone/iPad: Share → *Add to Home Screen*;
 Android: ⋮ → *Add to Home screen*. Recipes you have opened can then be read without a connection.
 
-## Our recipes (bulk import)
+## Backups and sharing the data
 
-Our own recipes are in `data/seed_recipes.json`, which is not in git because it holds recipes copied
-from other people's websites. When the app starts and finds that file next to the database, it adds the
-recipes that aren't there yet, and any ingredients they need. Each recipe is added only once, so one deleted in
-the app doesn't come back. To get them onto the Pi:
+Everything is in `data/`: the database and our photos. **Settings → Backup and sharing** downloads it as a zip:
+
+- **Full backup**: everything. It includes the family's details and the secret calendar addresses, so keep it private.
+- **Copy to share**: recipes with their notes, ingredients, shops, holiday foods and (if chosen) photos, for someone who starts their own
+  Ruokalista. Family members, calendars, our own holidays and holiday periods, week plans, grocery lists and
+  regular items are left out.
+
+Recipes copied from websites or books are meant for your own use: share them with family, don't publish them.
+
+A backup can also be made on the Pi, for example from cron:
 
 ```bash
-scp data/seed_recipes.json pi@raspberrypi:ruokalista/data/
-ssh pi@raspberrypi sudo systemctl restart ruokalista
+curl -fsS -o ruokalista-backup-$(date +%F).zip "http://localhost:8081/api/export?what=all"
 ```
 
-## Backups
+### Restore a backup, or start from someone's copy
 
-Everything is in `data/`: the database and our photos (`data/photos/`). Copy that folder to back up, e.g.
-`sqlite3 data/ruokalista.db ".backup ruokalista-backup.db"` while the app is running.
+Install the app as above (the same version the zip came from, or newer). Then, in the project folder:
+
+```bash
+sudo systemctl stop ruokalista
+[ -d data ] && mv data data-old-$(date +%F-%H%M)   # what was there before is kept
+mkdir data && unzip ruokalista-*.zip -d data       # the path of the downloaded zip
+sudo systemctl start ruokalista
+```
+
+When starting from a shared copy, add your own family and calendar in Settings first: the planner counts the portions from them.
 
 ## API
 
@@ -200,6 +213,7 @@ All JSON. Changes are `POST` with `Content-Type: application/json`.
 | `POST /api/groceries/shop` | `{"plan", "key", "shop"}`: a line to another of its shops |
 | `GET /api/shops` | the shops and the family members |
 | `GET /api/regulars`, `POST /api/regulars/save`, `…/delete` | regular items: `{"id"?, "ingredient_id" \| "text_fi"/"text_en", "amount", "unit", "every": "week" \| "2weeks" \| "month" \| "ask"}` |
+| `GET /api/export?what=all` | all data and photos as a zip; `what=share` leaves out everything about the family, `&photos=0` the photos |
 
 The Settings page has no password, like the rest of the app, and holds the secret calendar address:
 another reason never to open the port to the internet.
@@ -225,6 +239,7 @@ app/
   ical.py          calendars from iCal addresses (copied from sahkovahti)
   vocab.py         fixed choices (categories, sections, units…) in both languages
   seed.py          starter ingredients for a new database
+  export.py        the data as a zip: full backup, or a copy to share
   server.py        HTTP server + JSON API (standard library)
   static/          the web pages (HTML/CSS/JS, no external libraries or build step)
     base.css, i18n.js, app.js     shared: colours, both languages, menu, search, ingredient dialog

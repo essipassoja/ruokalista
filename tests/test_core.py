@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT))
 
 from app.config import Config  # noqa: E402
 from app.db import DB, MIGRATIONS  # noqa: E402
-from app.seed import INGREDIENTS, load_seed_recipes, seed_ingredients  # noqa: E402
+from app.seed import INGREDIENTS, seed_ingredients  # noqa: E402
 from app.planner import Planner  # noqa: E402
 from app.server import App, make_server, page_for  # noqa: E402
 from app.settings import Settings  # noqa: E402
@@ -47,31 +47,6 @@ class SeedTest(unittest.TestCase):
         for name_fi, name_en, section, unit, *_ in INGREDIENTS:
             self.assertIn(section, sections, name_fi)
             self.assertIn(unit, units, name_fi)
-
-
-class SeedRecipesTest(unittest.TestCase):
-    def test_load_once(self):
-        import tempfile
-        s = new_store()
-        self.addCleanup(s.db.close)
-        data = {"ingredients": [["Raparperi", "Rhubarb", "produce", "kg", True, False]],
-                "recipes": [{"name_fi": "Raparperipiirakka", "name_en": "Rhubarb pie", "category": "baked",
-                             "portions": 8, "keeps_days": 0,
-                             "items": [{"heading": True, "note_fi": "Täyte", "note_en": "Filling"},
-                                       {"ingredient": "Raparperi", "amount": 500, "unit": "g"},
-                                       {"ingredient": "sokeri", "amount": 2, "unit": "dl"}],
-                             "steps": [{"text_fi": "Paista.", "text_en": "Bake."}]}]}
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "seed_recipes.json"
-            path.write_text(json.dumps(data), encoding="utf-8")
-            self.assertEqual(load_seed_recipes(s.db, s, path), 1)
-            self.assertEqual(load_seed_recipes(s.db, s, path), 0)          # not twice
-            rec = s.recipe(s.recipes()[0]["id"])
-            self.assertEqual([i["name_fi"] for i in rec["items"] if not i["heading"]], ["Raparperi", "Sokeri"])
-            self.assertTrue(rec["perishable"])                              # the new ingredient spoils easily
-            s.delete_recipe(rec["id"])
-            self.assertEqual(load_seed_recipes(s.db, s, path), 0)          # a deleted one stays deleted
-            self.assertEqual(load_seed_recipes(s.db, s, Path(tmp) / "missing.json"), 0)
 
 
 class DBTest(unittest.TestCase):
@@ -1208,6 +1183,76 @@ class ServerTest(unittest.TestCase):
                 before = server.static_version()
                 (copy / "plan" / "plan.js").write_text("changed", encoding="utf-8")
                 self.assertNotEqual(server.static_version(), before)
+
+    def test_export(self):
+        import io
+        import sqlite3
+        import zipfile
+        from app.export import SHARED_TABLES
+        db = self.store.db
+        rid = self.store.save_recipe({"name_fi": "Vietävä", "portions": 2, "keeps_days": 1, "items": [
+            {"ingredient_id": ing_id(self.store, "Riisi"), "amount": 2, "unit": "dl"}], "steps": [{"text_fi": "Keitä."}]})["id"]
+        jpeg = b"\xff\xd8\xff" + b"kuva" * 50
+        photo = json.loads(self.call(f"/api/photos/upload?recipe={rid}", jpeg, "image/jpeg")[1])["photos"][0]["url"]
+        secret = "https://calendar.example/salainen-osoite/basic.ics"
+        before = db.get_meta("settings")
+        with db.tx() as c:
+            c.execute("INSERT INTO meta(key, value) VALUES('settings', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                      (json.dumps({"calendar_urls": secret, "default_lang": "en"}),))
+            c.execute("INSERT INTO members(name, birth_year) VALUES('Salanimi', 1990)")
+            c.execute("INSERT INTO holidays(key, name_fi, start, end) VALUES('own_77', 'Salasynttärit', '05-05', '05-05')")
+            c.execute("INSERT INTO recipe_holidays(recipe_id, holiday) VALUES(?, 'own_77')", (rid,))
+            plan = c.execute("INSERT INTO plans(start, shop_day) VALUES('2031-01-04', 'sat')").lastrowid
+            c.execute("INSERT INTO grocery_items(plan_id, text_fi, source) VALUES(?, 'Salaostos', 'own')", (plan,))
+
+        def restored(query):
+            code, body, headers = self.call("/api/export?" + query)
+            self.assertEqual((code, headers["Content-Type"]), (200, "application/zip"))
+            self.assertRegex(headers["Content-Disposition"], r'filename="ruokalista-\w+-\d{4}-\d\d-\d\d\.zip"')
+            z = zipfile.ZipFile(io.BytesIO(body))
+            self.assertIsNone(z.testzip())
+            folder = Path(self.tmp.name) / query.replace("=", "-").replace("&", "-")
+            z.extractall(folder)
+            return z.namelist(), folder / "ruokalista.db"
+
+        private = [secret, "Salanimi", "Salasynttärit", "Salaostos"]
+        names, path = restored("what=all")
+        self.assertIn(photo.lstrip("/"), names)
+        raw = path.read_bytes()
+        for text in private:
+            self.assertIn(text.encode(), raw)
+        names, path = restored("what=share")
+        self.assertIn(photo.lstrip("/"), names)
+        raw = path.read_bytes()
+        for text in private:                     # not even in the deleted parts of the file
+            self.assertNotIn(text.encode(), raw)
+        copy = DB(path)                          # the app starts on it
+        self.addCleanup(copy.close)
+        self.assertFalse(copy.created)
+        self.assertEqual(copy.query("PRAGMA foreign_key_check"), [])
+        shared = Store(copy)
+        self.assertEqual(len(shared.recipes()), len(self.store.recipes()))
+        self.assertEqual(len(shared.ingredients()), len(self.store.ingredients()))
+        rec = shared.recipe(rid)
+        self.assertEqual((rec["items"][0]["name_fi"], rec["steps"][0]["text_fi"], len(rec["photos"])), ("Riisi", "Keitä.", 1))
+        page = Settings(copy, Config().tz).page()
+        self.assertEqual((page["members"], page["settings"]["calendar_urls"], page["settings"]["default_lang"]), ([], "", "en"))
+        tables = {r["name"] for r in copy.query("SELECT name FROM sqlite_master WHERE type='table'")}
+        self.assertLessEqual(SHARED_TABLES, tables)
+        for t in tables - SHARED_TABLES - {"photos"}:
+            self.assertEqual(copy.query(f"SELECT count(*) AS n FROM {t}")[0]["n"], 0, t)
+        names, _ = restored("what=share&photos=0")
+        self.assertFalse([n for n in names if n.startswith("photos/")])
+        self.assertEqual(self.call("/api/export?what=x")[0], 400)
+        self.assertEqual(self.call("/api/export")[0], 400)
+        with db.tx() as c:                       # the other tests share this database
+            c.execute("DELETE FROM meta WHERE key='settings'")
+            if before is not None:
+                c.execute("INSERT INTO meta(key, value) VALUES('settings', ?)", (before,))
+            c.execute("DELETE FROM members WHERE name='Salanimi'")
+            c.execute("DELETE FROM holidays WHERE key='own_77'")
+            c.execute("DELETE FROM plans WHERE id=?", (plan,))
+        self.call("/api/recipes/delete", {"id": rid})
 
     def test_every_page_file_exists(self):
         static = ROOT / "app" / "static"
