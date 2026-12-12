@@ -19,6 +19,8 @@ Same as [sahkovahti](https://github.com/essipassoja/sahkovahti):
   full "install app" only work over HTTPS
 - One shared database for both of us; no accounts. Kids can be added later.
 - `app/ical.py` is copied from sahkovahti for reading Google Calendar
+- Over https, pages open from the phone's own copy and only data is fetched from the Pi, so a weak connection
+  delays one request per page, not ten. The copy is replaced as a whole when any file changes (`app/static/sw.js`)
 - Light on CPU, memory and SD card writes, so both apps fit on the same Pi
 
 ## 2. Two languages

@@ -1147,6 +1147,68 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.call("/nothing")[0], 404)
         self.assertEqual(page_for("/recipes/12/edit"), "edit/index.html")
 
+    def test_connection_stays_open(self):
+        import http.client
+        c = http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=5)
+        self.addCleanup(c.close)
+
+        def ask(method, path, body=None, headers={}):
+            c.request(method, path, body, headers)
+            r = c.getresponse()
+            return r.status, r.read(), r.headers
+
+        js = {"Content-Type": "application/json"}
+        self.assertEqual(ask("GET", "/api/vocab")[0], 200)
+        sock = c.sock
+        code, _, headers = ask("GET", "/static/app.js")
+        self.assertEqual(ask("GET", "/static/app.js", headers={"If-Modified-Since": headers["Last-Modified"]})[:2], (304, b""))
+        self.assertEqual(ask("POST", "/api/recipes/save", b'{"name_fi": ""}', js)[0], 400)
+        self.assertEqual(ask("GET", "/nothing")[0], 404)
+        self.assertIs(c.sock, sock)             # all on the same connection
+        # a body that wasn't read must not be taken for the next request
+        for path, headers in (("/api/recipes/save", {"Content-Type": "text/plain"}), ("/api/nothing", js)):
+            code, _, got = ask("POST", path, b"GET /api/vocab HTTP/1.1\r\n\r\n", headers)
+            self.assertIn(code, (404, 415))
+            self.assertEqual(got["Connection"], "close")
+            self.assertEqual(ask("GET", "/api/prefs")[0], 200)
+
+    def test_compression(self):
+        import gzip
+        for path in ("/api/vocab", "/static/app.js", "/plan"):
+            with self.subTest(path=path):
+                plain = self.call(path)
+                self.assertIsNone(plain[2]["Content-Encoding"])
+                req = urllib.request.Request(self.base + path, headers={"Accept-Encoding": "gzip, br"})
+                with urllib.request.urlopen(req) as r:
+                    packed = r.read()
+                    self.assertEqual(r.headers["Content-Encoding"], "gzip")
+                self.assertLess(len(packed), len(plain[1]))
+                self.assertEqual(gzip.decompress(packed), plain[1])
+
+    def test_service_worker_follows_the_files(self):
+        import re
+        import shutil
+        import tempfile
+        from unittest import mock
+        from app import server
+        text = self.call("/sw.js")[1].decode()
+        self.assertIn(f'"ruokalista-{server.static_version()}"', text)
+        shell = re.findall(r'"(/[^"]*)"', text[text.index("const SHELL"):text.index("];")])
+        for path in shell:                       # one missing file would stop phones from updating
+            with self.subTest(path=path):
+                self.assertEqual(self.call(path)[0], 200)
+        static = ROOT / "app" / "static"
+        for f in static.rglob("*"):              # pages never ask the Pi for these: all must be listed
+            if f.suffix in (".js", ".css") and f.name != "sw.js":
+                self.assertIn("/static/" + f.relative_to(static).as_posix(), shell)
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp).resolve() / "static"
+            shutil.copytree(static, copy)
+            with mock.patch.object(server, "STATIC", copy):
+                before = server.static_version()
+                (copy / "plan" / "plan.js").write_text("changed", encoding="utf-8")
+                self.assertNotEqual(server.static_version(), before)
+
     def test_every_page_file_exists(self):
         static = ROOT / "app" / "static"
         for html in static.rglob("*.html"):

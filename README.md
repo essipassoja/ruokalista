@@ -236,6 +236,7 @@ app/
     settings/      settings and the coming days' preview
     plan/          the weekly menu
     groceries/     the grocery list
-    sw.js          offline copies, installable app
+    sw.js          the phone's own copy of the pages (quick to open, works offline), installable app;
+                   updates itself when any file in static/ changes
 tests/             python3 -m unittest discover -s tests
 ```

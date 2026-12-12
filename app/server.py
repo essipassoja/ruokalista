@@ -1,11 +1,15 @@
 """JSON API + static file server (standard library only)."""
 from __future__ import annotations
 
+import gzip
+import hashlib
 import json
 import logging
 import mimetypes
 import re
+import sys
 from email.utils import formatdate, parsedate_to_datetime
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -39,6 +43,7 @@ mimetypes.add_type("application/manifest+json", ".webmanifest")
 mimetypes.add_type("text/javascript", ".js")
 MAX_BODY = 1_000_000   # a long recipe is a few kB
 MAX_PHOTO = 8_000_000
+MIN_GZIP = 1000        # shorter answers fit in one packet anyway
 log = logging.getLogger("http")
 
 
@@ -274,14 +279,43 @@ def page_for(path: str) -> str | None:
     return None
 
 
+def static_version() -> str:
+    """Changes whenever one of the app's own files (or the word lists) does. It goes into sw.js, so
+    phones notice an update and fetch all the files again."""
+    digest = hashlib.sha256(json.dumps(vocab.as_json(), ensure_ascii=False).encode())
+    for f in sorted(STATIC.rglob("*")):
+        if f.is_file():
+            digest.update(f.relative_to(STATIC).as_posix().encode() + b"\0" + f.read_bytes())
+    return digest.hexdigest()[:12]
+
+
+@lru_cache(maxsize=64)
+def _gzip_file(f: Path, _mtime_ns: int) -> bytes:
+    return gzip.compress(f.read_bytes(), 9, mtime=0)
+
+
 def make_handler(app: App):
     class Handler(BaseHTTPRequestHandler):
         server_version = "Ruokalista/1.0"
+        # Connections stay open between requests, so a page's files don't each wait for a new one.
+        # The limit is longer than the 90 s after which Tailscale's proxy closes an idle one
+        # itself, so it never sends a request into a connection that was just closed here.
+        protocol_version = "HTTP/1.1"
+        timeout = 120
+        wbufsize = 64 * 1024              # headers and body leave together
+        disable_nagle_algorithm = True    # and without waiting for the previous answer's receipt
 
         def log_message(self, fmt, *args):
             log.debug("%s - %s", self.address_string(), fmt % args)
 
-        def _send(self, code, body: bytes, ctype: str, cache: str = "no-store", modified: str | None = None):
+        def _send(self, code, body: bytes, ctype: str, cache: str = "no-store", modified: str | None = None,
+                  packed: bytes | None = None):
+            """packed: the body already compressed, if the caller has it."""
+            text = ctype.startswith(("text/", "application/json", "application/manifest"))
+            if text and len(body) >= MIN_GZIP and "gzip" in (self.headers.get("Accept-Encoding") or ""):
+                body, encoding = packed or gzip.compress(body, 5, mtime=0), "gzip"
+            else:
+                encoding = None
             self.send_response(code)
             if urlparse(self.path).path in OPEN_ROUTES:
                 self.send_header("Access-Control-Allow-Origin", "*")
@@ -289,19 +323,33 @@ def make_handler(app: App):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", cache)
             self.send_header("X-Content-Type-Options", "nosniff")
+            if text:
+                self.send_header("Vary", "Accept-Encoding")
+            if encoding:
+                self.send_header("Content-Encoding", encoding)
             if modified:
                 self.send_header("Last-Modified", modified)
+            if self.close_connection:
+                self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(body)
 
         def _json(self, code, obj):
             self._send(code, json.dumps(obj, ensure_ascii=False).encode(), "application/json; charset=utf-8")
 
+        def _read(self, n: int) -> bytes:
+            """The request's body. Only after it has been read can the connection take another
+            request (do_POST marks it to be closed until then)."""
+            raw = self.rfile.read(n) if n else b""
+            if not self.headers.get("Transfer-Encoding"):
+                self.close_connection = self._close_after
+            return raw
+
         def _body(self):
             n = int(self.headers.get("Content-Length") or 0)
             if n > MAX_BODY:
                 raise ValueError("Liian suuri pyyntö / Request too large")
-            raw = self.rfile.read(n) if n else b""
+            raw = self._read(n)
             try:
                 body = json.loads(raw) if raw.strip() else {}
             except (json.JSONDecodeError, UnicodeDecodeError):
@@ -318,15 +366,20 @@ def make_handler(app: App):
             try:
                 q = parse_qs(u.query)
                 fn = getattr(app, name)
-                self._json(200, fn(q, self._body()) if post else fn(q))
+                code, answer = 200, fn(q, self._body()) if post else fn(q)
+            except ConnectionError:           # the phone went away: nobody to answer
+                raise
             except ValueError as e:
-                self._json(400, {"error": str(e)})
+                code, answer = 400, {"error": str(e)}
             except Exception as e:
                 log.exception("api error")
-                self._json(500, {"error": f"{type(e).__name__}: {e}"})
+                code, answer = 500, {"error": f"{type(e).__name__}: {e}"}
+            self._json(code, answer)
             return True
 
         def do_GET(self):
+            if self.headers.get("Content-Length") or self.headers.get("Transfer-Encoding"):
+                self.close_connection = True      # a body we won't read
             if self._dispatch(app.ROUTES):
                 return
             path = urlparse(self.path).path
@@ -338,9 +391,13 @@ def make_handler(app: App):
             f = (STATIC / rel).resolve() if rel else None
             if f is None or STATIC.resolve() not in f.parents or not f.is_file():
                 return self._send(404, b"not found", "text/plain")
+            if rel == "sw.js":
+                body = f.read_text(encoding="utf-8").replace("__VERSION__", static_version()).encode()
+                return self._send(200, body, "text/javascript; charset=utf-8", "no-cache")
             # "no-cache" makes the browser ask every time; Last-Modified lets us answer "unchanged"
             # without sending the file again
-            mtime = int(f.stat().st_mtime)
+            stat = f.stat()
+            mtime = int(stat.st_mtime)
             since = self.headers.get("If-Modified-Since")
             try:
                 if since and int(parsedate_to_datetime(since).timestamp()) >= mtime:
@@ -353,7 +410,8 @@ def make_handler(app: App):
             ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
             if ctype.startswith("text/") or ctype.endswith(("javascript", "json")):
                 ctype += "; charset=utf-8"
-            self._send(200, f.read_bytes(), ctype, "no-cache", formatdate(mtime, usegmt=True))
+            packed = _gzip_file(f, stat.st_mtime_ns) if ctype.endswith("charset=utf-8") else None
+            self._send(200, f.read_bytes(), ctype, "no-cache", formatdate(mtime, usegmt=True), packed)
 
         def _photo_upload(self):
             """A photo is sent as the JPEG itself (image/jpeg needs a CORS preflight too)."""
@@ -362,12 +420,15 @@ def make_handler(app: App):
                 n = int(self.headers.get("Content-Length") or 0)
                 if not 0 < n <= MAX_PHOTO:
                     raise ValueError("Kuva puuttuu tai on liian suuri / The photo is missing or too large")
-                self._json(200, app.photo_upload(parse_qs(u.query), self.rfile.read(n)))
+                code, answer = 200, app.photo_upload(parse_qs(u.query), self._read(n))
+            except ConnectionError:
+                raise
             except ValueError as e:
-                self._json(400, {"error": str(e)})
+                code, answer = 400, {"error": str(e)}
             except Exception as e:
                 log.exception("photo upload")
-                self._json(500, {"error": f"{type(e).__name__}: {e}"})
+                code, answer = 500, {"error": f"{type(e).__name__}: {e}"}
+            self._json(code, answer)
 
         def _photo(self, name: str):
             f = app.photos.path(name)
@@ -377,6 +438,8 @@ def make_handler(app: App):
             self._send(200, f.read_bytes(), "image/jpeg", "public, max-age=31536000, immutable")
 
         def do_POST(self):
+            # closed after this request unless _read gets its whole body
+            self._close_after, self.close_connection = self.close_connection, True
             # JSON only: browsers can't send that cross-site without a CORS preflight (which we
             # never answer), so a random web page can't change recipes on the home network.
             ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
@@ -392,7 +455,17 @@ def make_handler(app: App):
     return Handler
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 64       # a page opens several connections at once; the default is 5
+
+    def handle_error(self, request, client_address):
+        # a phone that loses its signal or closes the page mid-answer is not an error
+        if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            log.debug("%s went away", client_address[0])
+        else:
+            log.exception("request from %s", client_address[0])
+
+
 def make_server(app: App) -> ThreadingHTTPServer:
-    httpd = ThreadingHTTPServer((app.cfg.host, app.cfg.port), make_handler(app))
-    httpd.daemon_threads = True
-    return httpd
+    return Server((app.cfg.host, app.cfg.port), make_handler(app))

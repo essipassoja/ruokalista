@@ -1,6 +1,13 @@
 // Shared by every page: menu, service worker, talking to the server, messages, search in both
 // languages, and the ingredient dialog (used on the recipe editor and the Ingredients page).
 if ("serviceWorker" in navigator) {   // only on https:// or localhost; plain http on the LAN skips this
+  // Pages open from the phone's own copy, so the first one after an update is still the old version.
+  // Once the new files are in, it is reloaded, unless something has already been done on it (the
+  // next page opened is then the new version).
+  const hadCopy = !!navigator.serviceWorker.controller;
+  let touched = false;
+  for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, () => { touched = true; }, { capture: true, once: true });
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadCopy && !touched) location.reload(); });
   navigator.serviceWorker.register("/sw.js").catch(() => {});
 }
 
