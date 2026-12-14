@@ -213,7 +213,7 @@
       } }, "✦ ", L.t("step_specials", { inline: true })));
   }
 
-  /** In the "Every meal is planned" box: suggest again, confirm and delete, or for a confirmed week undo and the grocery list. */
+  /** In the "Every meal is planned" box: suggest again, confirm and delete, or for a confirmed week the grocery list and undo. */
   function weekButtons() {
     const p = D.plan;
     return h("div", { class: "row week-actions" }, canEdit() ? [
@@ -225,16 +225,15 @@
         if (confirm(L.both("delete_plan_q"))) { await call("/api/plan/delete", { id: p.id }); people = guests = null; }
       } }, L.t("delete_plan", { inline: true })),
     ] : [
-      h("button", { type: "button", onclick: () => call("/api/plan/status", { id: p.id, confirmed: false }) }, L.t("unconfirm", { inline: true })),
       h("a", { class: "btn primary", href: "/groceries?show=" + p.id }, "🛒 ", L.t("grocery_list", { inline: true })),
+      h("button", { type: "button", onclick: () => call("/api/plan/status", { id: p.id, confirmed: false }) }, L.t("unconfirm", { inline: true })),
     ]);
   }
 
-  /** Confirm week: the grocery list is made, regular items are offered, then the list opens. */
+  /** Confirm week: the grocery list is made, regular items are offered. The page stays on the week, now confirmed. */
   async function confirmWeek() {
     if (!(await call("/api/plan/status", { id: D.plan.id, confirmed: true }))) return;
     await moreDialog(D.plan.id, { afterConfirm: true });
-    location.href = "/groceries?show=" + D.plan.id;
   }
 
   function summary() {

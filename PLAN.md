@@ -333,7 +333,7 @@ from the grocery store, meat from the butcher, clothes from the clothes shop, me
 - Regular items can be for someone too (diapers every two months for the toddler).
 
 ### What else? (after the menu)
-When a week is confirmed, the app asks **"What else? / Mitä muuta?"** before opening the list (the
+When a week is confirmed, the app asks **"What else? / Mitä muuta?"** and then stays on the confirmed week (the
 same window as **Add** on the list, with what's due ticked):
 1. **Regular items**: the due ones ticked.
 2. **Usually bought about now**: learnt from earlier lists. Anything bought on two or more confirmed lists (and not a
