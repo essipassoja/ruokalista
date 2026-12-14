@@ -181,7 +181,7 @@ const T = {
   preview: ["Tulevat päivät", "Coming days"],
   preview_hint: ["Arki vai viikonloppu, ja miksi. Päivittyy tallennettaessa.", "Weekday or weekend, and why. Updates when you save."],
   // weekly planner
-  plan: ["Viikon ruokalista", "Weekly menu"],
+  plan: ["Ruokalistan suunnittelu", "Menu planner"],
   prev_period: ["Edellinen viikko", "Previous week"],
   next_period: ["Seuraava viikko", "Next week"],
   shopping_on: ["Kauppa", "Shopping"],

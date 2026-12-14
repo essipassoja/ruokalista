@@ -8,7 +8,6 @@
 .badge.status.draft { color: var(--fresh); }
 
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
-.toolbar .spacer { flex: 1; }
 .toolbar button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
 
 /* who's home */
@@ -35,6 +34,7 @@
 
 /* summary */
 .checks { display: grid; gap: 8px; }
+.week-actions .spacer { flex: 1; }
 .checks.has { border-color: color-mix(in srgb, var(--fresh) 45%, var(--border)); }
 .checks .ok { margin: 0; color: var(--good); font-weight: 600; }
 .extra { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }

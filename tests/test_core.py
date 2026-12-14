@@ -459,11 +459,48 @@ class PlannerTest(unittest.TestCase):
         v = self.planner.set_status({"id": pid, "confirmed": True})
         self.assertEqual(v["plan"]["status"], "confirmed")
 
+    def test_confirmed_week_is_locked(self):
+        self.many()
+        server = App(Config(db_path=Path("unused/x.db")), self.store, self.settings, self.planner)
+        v = self.planner.create({"start": self.START.isoformat()})
+        pid, s = v["plan"]["id"], v["plan"]["sessions"][0]
+        slots = [{"date": x["date"], "meal": x["meal"]} for x in s["slots"]]
+        server.groceries.add({"plan": pid, "text_fi": "Vessapaperi"})
+        changes = {
+            "suggest": lambda: server.plan_suggest(None, {"id": pid}),
+            "people": lambda: server.plan_people(None, {"id": pid, "attendance": v["plan"]["attendance"], "guests": {}}),
+            "specials": lambda: server.plan_specials(None, {"id": pid, "specials": []}),
+            "day": lambda: server.plan_day(None, {"plan_id": pid, "date": "2027-01-20", "type": "weekend"}),
+            "holiday": lambda: server.plan_holiday(None, {"plan_id": pid, "holiday": "x", "recipe_id": s["recipe_id"], "on": True}),
+            "new": lambda: server.session_save(None, {"plan_id": pid, "recipe_id": s["recipe_id"], "slots": slots}),
+            "save": lambda: server.session_save(None, {"id": s["id"], "recipe_id": s["recipe_id"], "slots": slots, "scale": 3}),
+            "lock": lambda: server.session_lock(None, {"id": s["id"], "locked": True}),
+            "swap": lambda: server.session_swap(None, {"id": s["id"]}),
+            "side": lambda: server.session_side(None, {"id": s["id"]}),
+            "remove": lambda: server.session_delete(None, {"id": s["id"]}),
+            "delete": lambda: server.plan_delete(None, {"id": pid}),
+        }
+        tables = ("plans", "sessions", "session_slots", "day_overrides", "grocery_items", "next_items")
+        everything = lambda: {t: self.planner.db.query(f"SELECT * FROM {t}") for t in tables}   # noqa: E731
+        server.plan_status(None, {"id": pid, "confirmed": True})
+        before = everything()
+        for name, change in changes.items():
+            with self.subTest(name), self.assertRaisesRegex(ValueError, "is confirmed"):
+                change()
+        self.assertEqual(everything(), before)
+        # the grocery list still takes items, and undoing the confirmation brings the changes back
+        server.groceries.add({"plan": pid, "text_fi": "Patterit"})
+        server.plan_status(None, {"id": pid, "confirmed": False})
+        for name in ("save", "day", "swap", "remove", "suggest", "delete"):
+            changes[name]()
+        self.assertEqual(self.planner.db.query("SELECT * FROM plans"), [])
+
 
 class SideDishTest(PlannerTest):
     """Mains that need a side dish get one; side dishes are never a dinner on their own."""
     test_frame = test_attendance_defaults = test_suggest_follows_the_rules = None
     test_scale_kids_and_warnings = test_extra_run_and_swap_and_lock = test_people_and_day_type = test_history = None
+    test_confirmed_week_is_locked = None
 
     def setUp(self):
         super().setUp()
@@ -585,6 +622,7 @@ class HolidayFoodTest(PlannerTest):
     XMAS = date(2026, 12, 19)
     test_frame = test_attendance_defaults = test_suggest_follows_the_rules = None
     test_scale_kids_and_warnings = test_extra_run_and_swap_and_lock = test_people_and_day_type = test_history = None
+    test_confirmed_week_is_locked = None
 
     def test_dates(self):
         from app import holidays
@@ -878,6 +916,7 @@ class GroceryTest(PlannerTest):
     # the planner's tests don't run twice
     test_frame = test_attendance_defaults = test_suggest_follows_the_rules = None
     test_scale_kids_and_warnings = test_extra_run_and_swap_and_lock = test_people_and_day_type = test_history = None
+    test_confirmed_week_is_locked = None
 
     def test_list_from_plan(self):
         stew = self.store.save_recipe({"name_fi": "Pata", "portions": 4, "keeps_days": 2, "items": [
@@ -913,8 +952,10 @@ class GroceryTest(PlannerTest):
         v = self.g.tick({"plan": pid, "key": self.line(v, "Milk")["key"], "ticked": True})
         self.assertTrue(self.line(v, "Milk")["ticked"])
         sid = next(s["id"] for s in self.planner.view(pid)["plan"]["sessions"] if s["recipe_id"] == stew)
+        self.planner.set_status({"id": pid, "confirmed": False})
         self.planner.save_session({"id": sid, "recipe_id": stew, "slots": [
             {"date": "2027-01-18", "meal": "dinner"}, {"date": "2027-01-19", "meal": "lunch"}], "scale": 2})
+        self.planner.set_status({"id": pid, "confirmed": True})
         ln = self.line(self.g.view(pid), "Milk")
         self.assertEqual((ln["ticked"], ln["was"], ln["amounts"]), (False, [{"amount": 0.62, "unit": "l"}], [{"amount": 1, "unit": "l"}]))
         with self.assertRaisesRegex(ValueError, "no longer"):
@@ -1008,6 +1049,7 @@ class GroceryTest(PlannerTest):
             self.assertEqual(names(g.view()), [])
             g.add({"plan": p2, "text_fi": "Ostettu"})
             g.tick({"plan": p2, "key": "tostettu:main", "ticked": True})
+            server.plan_status(None, {"id": p2, "confirmed": False})
             server.plan_delete(None, {"id": p2})            # planned again: what we added isn't lost
             v = g.view()
             self.assertEqual(names(v), ["Patterit"])
@@ -1033,6 +1075,7 @@ class GroceryTest(PlannerTest):
             for x in v["weeks"][0]["items"]:
                 g.next_remove({"id": x["id"]})
             self.assertEqual(g.more(pid)["extra_run"], "2027-01-21")
+            server.plan_status(None, {"id": pid, "confirmed": False})
             server.plan_delete(None, {"id": pid})           # already shopped for: nothing comes back
             self.assertEqual(names(g.view()), [])
             with self.assertRaises(ValueError):
