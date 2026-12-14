@@ -1,6 +1,7 @@
 """Run: python3 -m unittest discover -s tests -v   (from the project folder)"""
 import json
 import sys
+import tempfile
 import threading
 import unittest
 import urllib.error
@@ -935,7 +936,7 @@ class GroceryTest(PlannerTest):
         ln = self.line(self.g.view(pid), "Test fish", "extra")
         self.assertEqual((ln["amounts"][0]["packs"], ln["amounts"][0]["pack"]), (2, 400))
 
-    def test_next_list(self):
+    def test_added_weeks(self):
         from unittest import mock
         server = App(Config(db_path=Path("unused/x.db")), self.store, self.settings, self.planner)
         g = server.groceries
@@ -946,30 +947,56 @@ class GroceryTest(PlannerTest):
             return mock.patch.object(self.settings, "today", return_value=date.fromisoformat(day))
 
         def names(v):
-            return [x["en"] or x["fi"] for x in v["next"]]
+            return [x["en"] or x["fi"] for w in v["weeks"] for x in w["items"]]
+
+        def starts(v):
+            return [w["start"] for w in v["weeks"]]
         with on("2027-01-11"):                              # a Monday, no plans at all
-            v = g.next_add({"ingredient_id": self.milk, "amount": 2, "unit": "l"})
-            self.assertFalse(v["already"])
-            v = g.next_add({"text_fi": "Hammastikut", "for": [essi], "shop": 3})
-            self.assertEqual((v["next"][1]["for"], v["next"][1]["shop"]), (["Essi"], 3))
-            v = g.next_add({"text_fi": "hammastikut"})      # again: no second row, nothing forgotten
-            self.assertEqual((v["already"], len(v["next"]), v["next"][1]["for"]), (True, 2, ["Essi"]))
             v = g.view()
-            self.assertEqual((v["plan"], names(v), v["next_week"]), (None, ["Milk", "Hammastikut"], "2027-01-09"))
+            self.assertEqual((v["plan"], v["weeks"], v["new_week"]), (None, [], "2027-01-09"))
+            with self.assertRaisesRegex(ValueError, "have changed"):
+                g.week_add({"start": "2027-01-16"})
+            v = g.week_add({"start": "2027-01-09"})
+            self.assertEqual((starts(v), v["weeks"][0]["end"], v["new_week"]), (["2027-01-09"], "2027-01-16", "2027-01-16"))
+            self.assertEqual(g.week_add({"start": "2027-01-09"}), v)         # both pressed the button
+            g.week_remove({"start": "2027-01-09"})
+            self.assertEqual(g.view()["new_week"], "2027-01-09")
+            g.week_add({"start": "2027-01-09"})
+            w = "2027-01-16"
+            g.week_add({"start": w})
+            g.next_add({"week": "2027-01-09", "text_fi": "Sitruuna"})
+            v = g.next_add({"week": w, "ingredient_id": self.milk, "amount": 2, "unit": "l"})
+            self.assertFalse(v["already"])
+            v = g.next_add({"week": w, "text_fi": "Hammastikut", "for": [essi], "shop": 3})
+            self.assertEqual((v["weeks"][1]["items"][1]["for"], v["weeks"][1]["items"][1]["shop"]), (["Essi"], 3))
+            v = g.next_add({"week": w, "text_fi": "hammastikut"})      # again: no second row, nothing forgotten
+            self.assertEqual((v["already"], len(v["weeks"][1]["items"]), v["weeks"][1]["items"][1]["for"]), (True, 2, ["Essi"]))
+            v = g.view()
+            self.assertEqual((v["plan"], names(v), v["new_week"]), (None, ["Sitruuna", "Milk", "Hammastikut"], "2027-01-23"))
+            with self.assertRaisesRegex(ValueError, "items on it"):
+                g.week_remove({"start": w})
+            g.week_add({"start": "2027-01-23"})
+            g.next_add({"week": "2027-01-23", "text_fi": "Myohemmin"})
             pid = self.planner.create({"start": "2027-01-16", "suggest": False})["plan"]["id"]
-            self.assertEqual(len(g.view()["next"]), 2)      # a draft doesn't take them
+            self.assertEqual(len(names(g.view())), 4)      # a draft doesn't take them
             server.plan_status(None, {"id": pid, "confirmed": True})
             v = g.view(pid)
-            self.assertEqual((v["next"], v["next_week"]), ([], "2027-01-23"))
+            # it took its own, and what was left on the week that began without a menu; the later week keeps its own
+            self.assertEqual((starts(v), names(v), v["new_week"]), (["2027-01-23"], ["Myohemmin"], "2027-01-30"))
+            self.assertTrue(any(x["fi"] == "Sitruuna" for x in v["lines"]))
             self.assertEqual(self.line(v, "Milk")["amounts"], [{"amount": 2, "unit": "l"}])
             own = next(x for x in v["lines"] if x["fi"] == "Hammastikut")
             self.assertEqual((own["for"], own["shop"]), (["Essi"], 3))
             more = g.more(pid)
             self.assertTrue(next(r for r in more["regulars"] if r["id"] == reg["id"])["on_list"])
-            self.assertEqual([x["fi"] for x in more["own"]], ["Maito", "Hammastikut"])
+            self.assertEqual([x["fi"] for x in more["own"]], ["Sitruuna", "Maito", "Hammastikut"])
+            w = "2027-01-23"
+            g.next_remove({"id": v["weeks"][0]["items"][0]["id"]})
+            with self.assertRaisesRegex(ValueError, "confirmed already"):
+                g.next_add({"week": "2027-01-16", "text_fi": "Nope"})
         with on("2027-01-20"):                              # midweek: confirming this week again takes nothing
-            v = g.next_add({"text_fi": "Talouspaperi"})
-            g.next_add({"text_fi": "Patterit"})
+            v = g.next_add({"week": w, "text_fi": "Talouspaperi"})
+            g.next_add({"week": w, "text_fi": "Patterit"})
             server.plan_status(None, {"id": pid, "confirmed": False})
             server.plan_status(None, {"id": pid, "confirmed": True})
             self.assertEqual(names(g.view()), ["Talouspaperi", "Patterit"])
@@ -978,37 +1005,62 @@ class GroceryTest(PlannerTest):
             self.assertTrue(any(x["fi"] == "Talouspaperi" for x in v["lines"]))
             p2 = self.planner.create({"start": "2027-01-23", "suggest": False})["plan"]["id"]
             server.plan_status(None, {"id": p2, "confirmed": True})
-            self.assertEqual(g.view()["next"], [])
+            self.assertEqual(names(g.view()), [])
             g.add({"plan": p2, "text_fi": "Ostettu"})
             g.tick({"plan": p2, "key": "tostettu:main", "ticked": True})
             server.plan_delete(None, {"id": p2})            # planned again: what we added isn't lost
             v = g.view()
             self.assertEqual(names(v), ["Patterit"])
-            rid = v["next"][0]["id"]
+            self.assertEqual(starts(v), [w])
+            rid = v["weeks"][0]["items"][0]["id"]
             v = g.next_link({"id": rid, "ingredient_id": self.salt})
-            self.assertEqual(v["next"][0]["ingredient_id"], self.salt)
-            self.assertEqual(g.next_remove({"id": rid})["next"], [])
+            self.assertEqual(v["weeks"][0]["items"][0]["ingredient_id"], self.salt)
+            self.assertEqual(names(g.next_remove({"id": rid})), [])
             with self.assertRaises(ValueError):
                 g.next_remove({"id": rid})
             # the Add window for next week: nothing is there twice, and what's bad adds nothing
-            more = g.more("next")
+            more = g.more(w)
             self.assertEqual((more["plan"], more["extra_run"], more["own"]), (0, None, []))
             with self.assertRaises(ValueError):
-                g.next_more({"items": [{"text_fi": "Ok"}, {"ingredient_id": 99999}]})
-            self.assertEqual(g.view()["next"], [])
-            v = g.next_more({"items": [{"ingredient_id": self.milk, "amount": "2", "unit": "l"}, {"text_fi": "Teippi", "shop": 5}]})
-            self.assertEqual([(x["fi"], x["amount"], x["shop"]) for x in v["next"]], [("Maito", 2, 1), ("Teippi", None, 5)])
-            more = g.more("next")
+                g.next_more({"week": w, "items": [{"text_fi": "Ok"}, {"ingredient_id": 99999}]})
+            self.assertEqual(names(g.view()), [])
+            v = g.next_more({"week": w, "items": [{"ingredient_id": self.milk, "amount": "2", "unit": "l"}, {"text_fi": "Teippi", "shop": 5}]})
+            self.assertEqual([(x["fi"], x["amount"], x["shop"]) for x in v["weeks"][0]["items"]], [("Maito", 2, 1), ("Teippi", None, 5)])
+            more = g.more(w)
             milk = next(r for r in more["regulars"] if r["id"] == reg["id"])
             # added by hand on the week of the 16th: that counts as bought
             self.assertEqual((milk["on_list"], milk["added"], milk["last"], milk["due"]), (True, False, "2027-01-16", True))
-            for x in v["next"]:
+            for x in v["weeks"][0]["items"]:
                 g.next_remove({"id": x["id"]})
             self.assertEqual(g.more(pid)["extra_run"], "2027-01-21")
             server.plan_delete(None, {"id": pid})           # already shopped for: nothing comes back
-            self.assertEqual(g.view()["next"], [])
+            self.assertEqual(names(g.view()), [])
             with self.assertRaises(ValueError):
-                g.next_add({"text_fi": " "})
+                g.next_add({"week": w, "text_fi": " "})
+            for _ in range(7):
+                v = g.week_add({"start": g.view()["new_week"]})
+            with self.assertRaisesRegex(ValueError, "At most"):
+                g.week_add({"start": v["new_week"]})
+        with on("2028-01-01"):                              # long over and empty: gone from the page
+            v = g.view()
+            self.assertEqual((v["weeks"], v["new_week"]), ([], "2028-01-01"))
+
+    def test_next_list_moves_to_a_week(self):
+        """The one "next list" of the older version becomes the week after the last confirmed one."""
+        import sqlite3
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "old.db"
+            con = sqlite3.connect(path)
+            con.executescript("".join(MIGRATIONS[:11]) + "PRAGMA user_version=11;"
+                              "INSERT INTO plans(start, shop_day, status) VALUES('2090-01-07', 'sat', 'confirmed');"
+                              "INSERT INTO next_items(text_fi, added) VALUES('Hammastahna', '2090-01-09');")
+            con.close()
+            db = DB(path)
+            try:
+                self.assertEqual([r["week"] for r in db.query("SELECT week FROM next_items")], ["2090-01-14"])
+                self.assertEqual([r["start"] for r in db.query("SELECT start FROM grocery_weeks")], ["2090-01-14"])
+            finally:
+                db._conn.close()
 
     def test_which_week_is_shown(self):
         from unittest import mock

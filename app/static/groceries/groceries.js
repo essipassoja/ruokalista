@@ -8,9 +8,14 @@
   let hideTicked = true;              // every time the page is opened; "Show ticked" shows them until then
   let shopFilter = localStorage.getItem(SHOP) || "all";        // "all" or a shop id
   let arranging = false, busy = 0, lastJson = "";
-  // the next list is shown: things collected any day for the next shop, before that week has a plan
-  let onNext = false;
-  const showingNext = () => onNext || !D?.plan;
+  // An added week is shown (its first day): things collected any day, before that week has a menu.
+  // Otherwise it's the list of D.plan, if there is one.
+  let onWeek = null;
+  const week = () => D.weeks.find((w) => w.start === onWeek);
+  /** Every list, oldest first: the confirmed weeks and the added ones. */
+  const lists = () => [...D.plans, ...D.weeks].sort((a, b) => a.start.localeCompare(b.start));
+  const shownStart = () => onWeek || D.plan?.start || "";
+  const isNewest = () => !lists().some((x) => x.start > shownStart());
 
   // ---------------- small helpers ----------------
   const dayLabel = (iso) => L.day(iso);
@@ -30,15 +35,24 @@
   function take(v) {
     lastJson = JSON.stringify(v);
     D = v;
+    if (onWeek && !week()) {              // its menu was confirmed (or the week removed) on another phone
+      const p = D.plans.find((x) => x.start === onWeek);
+      onWeek = null;
+      load(p?.id);
+      return;
+    }
     render();
   }
 
-  /** A week's list. Without planId the page chooses: what's been collected for next week, if there is
-   *  anything, else the week we're shopping for. */
+  /** The week the page opens on: one that something has been collected for, if there is any, else (null)
+   *  the one we're shopping for. */
+  const firstWeek = (v) => (v.weeks.find((w) => w.items.length) || (v.plan ? null : v.weeks[0]))?.start || null;
+
+  /** A week's list. Without planId the page chooses. */
   async function load(planId) {
     try {
       const v = await api.get("/api/groceries" + (planId ? "?plan=" + planId : ""));
-      onNext = !planId && v.next.length > 0;
+      onWeek = planId ? null : firstWeek(v);
       take(v);
       day = dayNow();
     } catch (e) { $("main").replaceChildren(h("p", { class: "empty" }, e.message)); return; }
@@ -52,7 +66,7 @@
       const today = dayNow();
       const v = await api.get("/api/groceries" + (D.plan && today === day ? "?plan=" + D.plan.id : ""));
       if (busy) return;
-      if (today !== day) onNext = v.next.length > 0;
+      if (today !== day) onWeek = firstWeek(v);
       day = today;
       if (JSON.stringify(v) !== lastJson) take(v);
     } catch { /* offline for a moment: try again next time */ }
@@ -62,7 +76,7 @@
     busy++;
     try {
       const v = await api.post(url, body);
-      if (v.lines || v.next) take({ ...D, ...v });
+      if (v.lines || v.weeks) take({ ...D, ...v });
       return v;
     } catch (e) { toast(e.message, true); return null; }
     finally { busy--; }
@@ -70,16 +84,17 @@
 
   // ---------------- header ----------------
   function drawPeriod() {
-    const nav = $("prev").parentElement;
-    nav.hidden = false;
-    $("next").disabled = showingNext();          // the next list is the last one
-    $("prev").disabled = showingNext() ? !D.plan : !D.plans.some((p) => p.start < D.plan.start);
-    if (showingNext()) {
-      $("range").replaceChildren(L.t("next_list"));
-      $("periodInfo").replaceChildren(h("a", { class: "badge", href: "/plan?start=" + D.next_week },
-        L.t("plan_the_week", { inline: true }), " ", dayLabel(D.next_week), " →"));
+    const w = week();
+    $("prev").parentElement.hidden = !w && !D.plan;
+    $("next").disabled = isNewest();
+    $("prev").disabled = !lists().some((x) => x.start < shownStart());
+    if (w) {
+      $("range").replaceChildren(dayLabel(w.start), " – ", dayLabel(w.end));
+      $("periodInfo").replaceChildren(h("a", { class: "badge", href: "/plan?start=" + w.start },
+        L.t("plan_the_week", { inline: true }), " →"));
       return;
     }
+    if (!D.plan) return;
     $("range").replaceChildren(dayLabel(D.plan.start), " – ", dayLabel(D.plan.end));
     $("periodInfo").replaceChildren(...[
       h("span", { class: "badge" }, "🛒 ", L.t("shopping_on", { inline: true }), " ", dayLabel(D.plan.shop_date)),
@@ -108,8 +123,8 @@
         "aria-label": L.both("remove"), onclick: () => call("/api/groceries/remove", { id: own[own.length - 1].id }) }, "✕") : null);
   }
 
-  /** What's been collected for the next shop. */
-  function nextPanel() {
+  /** What's been collected for an added week. */
+  function weekPanel(w) {
     const amount = (x) => x.amount != null ? `${L.num(x.amount)} ${unitText(V, x.unit)}`.trim() : "";
     const row = (x) => {
       const shop = shopById(x.shop);
@@ -126,8 +141,35 @@
     };
     return h("section", { class: "panel" },
       h("p", { class: "hint" }, L.t("next_list_hint")),
-      D.plan && D.next.length ? h("p", { class: "hint" }, L.t("next_move_hint")) : null,
-      D.next.length ? h("ul", { class: "lines" }, D.next.map(row)) : h("p", { class: "empty" }, L.t("next_list_empty")));
+      D.plan && w.items.length ? h("p", { class: "hint" }, L.t("next_move_hint")) : null,
+      w.items.length ? h("ul", { class: "lines" }, w.items.map(row)) : h("p", { class: "empty" }, L.t("next_list_empty")),
+      // added by mistake
+      !w.items.length && isNewest() ? h("div", { class: "row" }, h("button", { type: "button", class: "ghost small", onclick: removeWeek },
+        L.t("remove_week", { inline: true }))) : null);
+  }
+
+  async function addWeek() {
+    const start = D.new_week;
+    const before = onWeek;
+    onWeek = start;
+    if (!await call("/api/groceries/week/add", { start })) { onWeek = before; refresh(); }
+  }
+
+  /** Back to the list before it. */
+  async function removeWeek() {
+    const start = onWeek;
+    const v = await api.post("/api/groceries/week/remove", { start }).catch((e) => toast(e.message, true));
+    if (!v) return;
+    D = { ...D, ...v };
+    const before = lists().filter((x) => x.start < start).pop();
+    if (before) showList(before); else { onWeek = null; load(); }
+  }
+
+  /** One of lists(). */
+  function showList(x) {
+    if (x.id) { load(x.id); return; }
+    onWeek = x.start;
+    render();
   }
 
   function sections(lines) {
@@ -152,7 +194,10 @@
     return h("section", { class: "panel glist " + list + (shop && !shop.main ? " othershop" : "") },
       h("div", { class: "panel-head" },
         h("h2", {}, title, date ? h("span", { class: "muted" }, " · ", dayLabel(date)) : null),
-        h("span", { class: "badge" + (left ? "" : " alldone") }, left ? `${lines.length - left} / ${lines.length}` : "✓")),
+        h("span", { class: "badge" + (left ? "" : " alldone") }, left ? `${lines.length - left} / ${lines.length}` : "✓"),
+        // the same choice for every box, offered where there's something ticked
+        left < lines.length ? h("button", { type: "button", class: "small ticked-btn", onclick: () => { hideTicked = !hideTicked; render(); } },
+          L.t(hideTicked ? "show_ticked" : "hide_ticked", { inline: true })) : null),
       hint ? h("p", { class: "hint" }, hint) : null,
       lines.length ? sections(lines) : h("p", { class: "empty" }, L.t("list_empty")),
       hideTicked && lines.some((ln) => ln.ticked) && !left ? h("p", { class: "muted" }, L.t("all_ticked")) : null);
@@ -254,17 +299,17 @@
     drawPeriod();
     const main = $("main");
     $("toolbar").hidden = false;
-    for (const id of ["progress", "showTicked", "arrange", "nextBtn"]) $(id).hidden = showingNext();
-    if (showingNext()) {
-      main.replaceChildren(nextPanel());
-      if (!D.plan) main.append(h("section", { class: "panel empty" },
+    const w = week();
+    for (const id of ["progress", "arrange"]) $(id).hidden = !!w || !D.plan;
+    $("moreBtn").hidden = !w && !D.plan;
+    $("weekBtn").hidden = !isNewest();           // a new week comes after the newest list
+    if (w || !D.plan) {
+      main.replaceChildren(w ? weekPanel(w) : h("section", { class: "panel empty" },
         h("p", {}, L.t("no_list")),
         h("a", { class: "btn primary", href: D.draft ? "/plan?start=" + D.draft : "/plan" }, L.t("plan", { inline: true }), " →")));
       showOffline(main);
       return;
     }
-    $("nextCount").textContent = D.next.length ? ` ${D.next.length}` : "";
-    $("showTicked").setAttribute("aria-pressed", String(!hideTicked));
     $("arrange").setAttribute("aria-pressed", String(arranging));
     const all = D.lines.filter((ln) => !ln.pantry);
     const done = all.filter((ln) => ln.ticked).length;
@@ -356,24 +401,21 @@
       ING = (await api.get("/api/ingredients")).ingredients;
     } catch (e) { $("main").replaceChildren(h("p", { class: "empty" }, e.message)); return; }
     $("prev").onclick = () => {
-      if (showingNext()) { onNext = false; render(); return; }
-      const p = [...D.plans].reverse().find((x) => x.start < D.plan.start);
-      if (p) load(p.id);
+      const x = lists().filter((x) => x.start < shownStart()).pop();
+      if (x) showList(x);
     };
     $("next").onclick = () => {
-      const p = D.plans.find((x) => x.start > D.plan.start);
-      if (p) load(p.id); else { onNext = true; render(); }
+      const x = lists().find((x) => x.start > shownStart());
+      if (x) showList(x);
     };
-    $("nextBtn").onclick = async () => {
-      const last = D.plans[D.plans.length - 1];         // it comes after the last week, also seen from an older one
-      if (last && last.start > D.plan.start) await load(last.id);
-      onNext = true;
-      render();
+    $("weekBtn").onclick = async () => {
+      $("weekBtn").disabled = true;              // a second tap would add another week
+      await addWeek();
+      $("weekBtn").disabled = false;
     };
-    $("showTicked").onclick = () => { hideTicked = !hideTicked; render(); };
     $("arrange").onclick = () => { arranging = !arranging; render(); };
     $("moreBtn").onclick = async () => {
-      const v = await moreDialog(showingNext() ? "next" : D.plan.id, { editRegulars: regularsManager });
+      const v = await moreDialog(onWeek || D.plan.id, { editRegulars: regularsManager });
       if (v) take({ ...D, ...v });
       try { ING = (await api.get("/api/ingredients")).ingredients; } catch { /* the old ones will do */ }
     };

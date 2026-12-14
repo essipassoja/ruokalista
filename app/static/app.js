@@ -342,13 +342,13 @@ function itemSearch({ sources, onPick, placeholder = "search_items" }) {
 // ---------------- adding things to the grocery list ----------------
 const EVERY = ["week", "2weeks", "month", "2months", "3months", "ask"];
 /** The Add window: a search, regular items, what we usually buy about now, and everyday things by shop,
- *  with the amount, the shop and who each is for. One tap puts it all on the list. planId "next": the
- *  next week's list, which has no plan yet. Resolves with the new list, or null when skipped.
+ *  with the amount, the shop and who each is for. One tap puts it all on the list. planId can also be
+ *  the first day of an added week, which has no plan yet. Resolves with the new list, or null when skipped.
  *  afterConfirm: "What else?" when a week is confirmed. Then what's due is ticked beforehand; at other
  *  times nothing is, so adding one thing adds only that.
  *  editRegulars: opens the regular items for editing, resolves when done. */
 async function moreDialog(planId, { afterConfirm = false, editRegulars = null } = {}) {
-  const next = planId === "next";
+  const week = /^\d{4}-/.test(planId) ? planId : null;
   let data, ings, byId;
   const read = async () => {
     [data, ings] = await Promise.all([api.get("/api/groceries/more?plan=" + planId), api.get("/api/ingredients")]);
@@ -438,12 +438,12 @@ async function moreDialog(planId, { afterConfirm = false, editRegulars = null } 
             for (const id of regOn) if (!data.regulars.some((r) => r.id === id)) regOn.delete(id);     // deleted there
             draw();
           } }, "✎ ", L.t("edit", { inline: true })) : null),
-        next ? h("p", { class: "hint" }, L.t("regulars_next_hint")) : null,
+        week ? h("p", { class: "hint" }, L.t("regulars_next_hint")) : null,
         data.regulars.length ? h("div", { class: "covers" }, data.regulars.map((r) => {
-          const on = next ? picked.has(keyOf(r)) : regOn.has(r.id);
+          const on = week ? picked.has(keyOf(r)) : regOn.has(r.id);
           return h("label", { class: "check" },
             h("input", { type: "checkbox", checked: on, onchange: (e) => {
-              if (next) toggle(r, e.target.checked);
+              if (week) toggle(r, e.target.checked);
               else if (e.target.checked) regOn.add(r.id); else regOn.delete(r.id);
             } }),
             h("span", {}, L.bi(r.text_fi, r.text_en, { inline: true }),
@@ -508,7 +508,7 @@ async function moreDialog(planId, { afterConfirm = false, editRegulars = null } 
     draw();
     const dlg = h("dialog", { class: "wide moredlg" },
       h("form", { method: "dialog" },
-        h("h2", {}, L.t(afterConfirm ? "what_else" : "add"), next ? [" · ", L.t("next_list")] : null),
+        h("h2", {}, L.t(afterConfirm ? "what_else" : "add"), week ? [" · ", L.day(week)] : null),
         afterConfirm ? h("p", { class: "hint" }, L.t("what_else_hint")) : null,
         body,
         h("div", { class: "actions" },
@@ -523,7 +523,7 @@ async function moreDialog(planId, { afterConfirm = false, editRegulars = null } 
       const btn = dlg.querySelector(".actions .primary");
       btn.disabled = true;                  // a second tap would add everything twice
       try {
-        result = next ? await api.post("/api/groceries/next/more", { items })
+        result = week ? await api.post("/api/groceries/next/more", { week, items })
           : await api.post("/api/groceries/more", { plan: planId, regulars: [...regOn], items });
         dlg.close();
       } catch (ex) { toast(ex.message, true); btn.disabled = false; return; }
