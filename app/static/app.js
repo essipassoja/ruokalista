@@ -339,27 +339,36 @@ function itemSearch({ sources, onPick, placeholder = "search_items" }) {
   return { el: wrap, input };
 }
 
-// ---------------- "What else?" when a week is confirmed ----------------
+// ---------------- adding things to the grocery list ----------------
 const EVERY = ["week", "2weeks", "month", "2months", "3months", "ask"];
-/** After the menu: regular items (the due ones ticked), what we usually buy about now (ticked when
- *  it's time), everyday things by shop, and a search for anything else; who each is for, where it asks.
- *  One tap puts it all on the plan's list. Resolves with the new list, or null when skipped. */
-async function moreDialog(planId) {
-  let data, ings;
-  try {
+/** The Add window: a search, regular items, what we usually buy about now, and everyday things by shop,
+ *  with the amount, the shop and who each is for. One tap puts it all on the list. planId "next": the
+ *  next week's list, which has no plan yet. Resolves with the new list, or null when skipped.
+ *  afterConfirm: "What else?" when a week is confirmed. Then what's due is ticked beforehand; at other
+ *  times nothing is, so adding one thing adds only that.
+ *  editRegulars: opens the regular items for editing, resolves when done. */
+async function moreDialog(planId, { afterConfirm = false, editRegulars = null } = {}) {
+  const next = planId === "next";
+  let data, ings, byId;
+  const read = async () => {
     [data, ings] = await Promise.all([api.get("/api/groceries/more?plan=" + planId), api.get("/api/ingredients")]);
-  } catch (e) { toast(e.message, true); return null; }
+    byId = Object.fromEntries(ings.ingredients.map((g) => [g.id, g]));
+  };
+  try { await read(); } catch (e) { toast(e.message, true); return null; }
   const V = await vocab();
-  const shops = data.shops, members = data.members;
-  const shopOf = (id) => shops.find((s) => s.id === id);
+  const { shops, members } = data;
+  const main = shops.find((s) => s.main) || shops[0];
   const nonFood = new Set(V.sections.filter((s) => !s.food).map((s) => s.key));
-  const byId = Object.fromEntries(ings.ingredients.map((g) => [g.id, g]));
+  // regular items of a week: those on its list stay ticked
   const anyAdded = data.regulars.some((x) => x.added);
-  const regs = data.regulars.map((r) => ({ r, on: r.added || (r.due && !anyAdded && !r.on_list) }));
-  // chosen things other than regular items: key → {ingredient_id | text, for, amount, unit, per_person, label}
+  const regOn = new Set(data.regulars.filter((r) => r.added || (afterConfirm && r.due && !anyAdded && !r.on_list)).map((r) => r.id));
+  // other chosen things: key → {ingredient_id | text, for, amount, unit, where, per_person}
   const picked = new Map();
   const keyOf = (x) => x.ingredient_id ? "i" + x.ingredient_id : "t" + fold(x.text_fi || x.text_en);
-  for (const u of data.usual) if (u.due) picked.set(keyOf(u), { ...u, for: [...(u.for || [])] });
+  const pickedFrom = (x) => ({ ingredient_id: x.ingredient_id || null, text_fi: x.text_fi || "", text_en: x.text_en || "",
+    amount: x.amount ?? null, unit: x.unit || byId[x.ingredient_id]?.buy_unit || "kpl", where: x.where || "",
+    per_person: !!x.per_person, for: [...(x.for || [])] });
+  if (afterConfirm) for (const u of data.usual) if (u.due) picked.set(keyOf(u), pickedFrom(u));
 
   return new Promise((resolve) => {
     let result = null;
@@ -370,98 +379,160 @@ async function moreDialog(planId) {
 
     function toggle(x, on) {
       const k = keyOf(x);
-      if (on) picked.set(k, { ...x, for: [...(x.for || [])] }); else picked.delete(k);
+      if (on) { if (!picked.has(k)) picked.set(k, pickedFrom(x)); } else picked.delete(k);
       draw();
     }
-    function draw() {
-      const parts = [];
-      if (data.own.length) parts.push(h("p", { class: "hint" }, L.t("already_on_list", { inline: true }), ": ",
-        data.own.map((x) => L.text(x.fi, x.en)).join(", ")));
-      if (regs.length) {
-        parts.push(h("h3", {}, L.t("regulars")), h("div", { class: "covers" }, regs.map((x) => {
-          const r = x.r;
+
+    /** Where it's bought: one of its shops, or the extra run. Only asked when there's a choice. */
+    function whereSelect(x) {
+      const ids = byId[x.ingredient_id]?.shops || shops.map((s) => s.id);
+      const opts = shops.filter((s) => ids.includes(s.id)).map((s) => [String(s.id), L.text(s.name_fi, s.name_en)]);
+      if (data.extra_run && ids.includes(main.id)) opts.push(["extra", L.tt("extra_run")]);
+      if (!opts.some(([v]) => v === x.where)) x.where = String(x.ingredient_id ? ids[0] : main.id);
+      return opts.length < 2 ? null : h("select", { class: "small", "aria-label": L.both("bought_in"), onchange: (e) => { x.where = e.target.value; } },
+        opts.map(([v, label]) => h("option", { value: v, selected: v === x.where }, label)));
+    }
+
+    /** Our own text, saved in the ingredient list with the other language filled in. */
+    async function toDictionary(x) {
+      const g = await ingredientDialog({ name_fi: x.text_fi, name_en: x.text_en, section: "other" });
+      if (!g?.id) return;
+      try { await read(); } catch (e) { toast(e.message, true); return; }
+      picked.delete(keyOf(x));
+      Object.assign(x, { ingredient_id: g.id, text_fi: g.name_fi, text_en: g.name_en, per_person: g.per_person });
+      picked.set(keyOf(x), x);
+      draw();
+    }
+
+    const chosenRow = (x) => h("li", {},
+      h("div", { class: "row" },
+        h("span", { class: "cname" }, L.bi(x.text_fi, x.text_en, { inline: true })),
+        h("button", { type: "button", class: "icon ghost small danger", "aria-label": L.both("remove"), onclick: () => toggle(x, false) }, "✕")),
+      h("div", { class: "row how" },
+        h("input", { type: "text", inputmode: "decimal", class: "amount", placeholder: L.tt("amount"), "aria-label": L.both("amount"),
+          value: x.amount != null ? String(x.amount).replace(".", ",") : "",
+          oninput: (e) => { x.amount = e.target.value.trim().replace(",", ".") || null; },
+          onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } } }),
+        h("select", { class: "small", "aria-label": L.both("unit"), onchange: (e) => { x.unit = e.target.value; } },
+          V.units.map((u) => h("option", { value: u.key, selected: u.key === x.unit }, u.key === "" ? "–" : unitText(V, u.key)))),
+        whereSelect(x),
+        x.ingredient_id ? null : h("button", { type: "button", class: "small ghost", onclick: () => toDictionary(x) }, L.t("to_dictionary", { inline: true }))),
+      whoRow(x));
+
+    function chosenPart() {
+      const chosen = [...picked.values()];
+      return [
+        afterConfirm ? h("h3", {}, L.t("also_on_list"), h("span", { class: "muted" }, ` ${chosen.length}`)) : null,
+        search.el,
+        chosen.length ? h("ul", { class: "chosen" }, chosen.map(chosenRow))
+          : afterConfirm ? h("p", { class: "muted" }, L.t("nothing_else")) : null];
+    }
+
+    function regularsPart() {
+      if (!data.regulars.length && !editRegulars) return [];
+      return [
+        h("div", { class: "row" }, h("h3", {}, L.t("regulars")), h("span", { class: "spacer" }),
+          editRegulars ? h("button", { type: "button", class: "small", onclick: async () => {
+            await editRegulars();
+            try { await read(); } catch (e) { toast(e.message, true); return; }
+            for (const id of regOn) if (!data.regulars.some((r) => r.id === id)) regOn.delete(id);     // deleted there
+            draw();
+          } }, "✎ ", L.t("edit", { inline: true })) : null),
+        next ? h("p", { class: "hint" }, L.t("regulars_next_hint")) : null,
+        data.regulars.length ? h("div", { class: "covers" }, data.regulars.map((r) => {
+          const on = next ? picked.has(keyOf(r)) : regOn.has(r.id);
           return h("label", { class: "check" },
-            h("input", { type: "checkbox", checked: x.on, onchange: (e) => { x.on = e.target.checked; } }),
+            h("input", { type: "checkbox", checked: on, onchange: (e) => {
+              if (next) toggle(r, e.target.checked);
+              else if (e.target.checked) regOn.add(r.id); else regOn.delete(r.id);
+            } }),
             h("span", {}, L.bi(r.text_fi, r.text_en, { inline: true }),
-              h("small", {}, [amountText(r.amount, r.unit), L.tt("every_" + r.every), r.due ? L.tt("due") : "", r.on_list && !r.added ? L.tt("already_on_list") : "",
+              h("small", {}, [amountText(r.amount, r.unit), L.tt("every_" + r.every), r.due ? L.tt("due") : "",
+                r.on_list && !r.added ? L.tt("already_on_list") : "",
                 r.for?.length ? "→ " + r.for.map((id) => members.find((m) => m.id === id)?.name).filter(Boolean).join(", ") : ""]
                 .filter(Boolean).join(" · "))));
-        })));
-      }
-      if (data.usual.length) {
-        parts.push(h("h3", {}, L.t("usually_bought")), h("p", { class: "hint" }, L.t("usually_bought_hint")),
-          h("div", { class: "covers" }, data.usual.map((u) => {
-            const on = picked.has(keyOf(u));
-            const weeks = Math.max(1, Math.round(u.every_days / 7));
-            return h("div", { class: "pickrow" },
-              h("label", { class: "check" },
-                h("input", { type: "checkbox", checked: on, onchange: (e) => toggle(u, e.target.checked) }),
-                h("span", {}, L.bi(u.text_fi, u.text_en, { inline: true }),
-                  h("small", {}, L.bi(`noin ${weeks} viikon välein · viimeksi ${Math.round(u.since_days / 7)} vk sitten`,
-                    `about every ${weeks} week${weeks > 1 ? "s" : ""} · last ${Math.round(u.since_days / 7)} wk ago`, { inline: true }),
-                    u.due ? [" · ", h("strong", {}, L.tt("due"))] : ""))),
-              on ? whoRow(picked.get(keyOf(u))) : null);
-          })));
-      }
-      // what's chosen besides regular items, with who each is for
-      const chosen = [...picked.values()];
-      parts.push(h("h3", {}, L.t("also_on_list"), h("span", { class: "muted" }, ` ${chosen.length}`)),
-        search.el,
-        chosen.length ? h("ul", { class: "chosen" }, chosen.map((x) => h("li", {},
-          h("div", { class: "row" },
-            h("span", { class: "cname" }, L.bi(x.text_fi, x.text_en, { inline: true }),
-              x.ingredient_id && byId[x.ingredient_id] ? h("small", { class: "muted" }, " · ", L.text(shopOf(byId[x.ingredient_id].shops[0])?.name_fi, shopOf(byId[x.ingredient_id].shops[0])?.name_en)) : null),
-            h("button", { type: "button", class: "icon ghost small danger", "aria-label": L.both("remove"), onclick: () => toggle(x, false) }, "✕")),
-          whoRow(x)))) : h("p", { class: "muted" }, L.t("nothing_else")));
-      // everyday things that aren't food, by the shop they're usually bought in
+        })) : h("p", { class: "muted" }, L.t("no_regulars"))];
+    }
+
+    function usualPart() {
+      if (!data.usual.length) return [];
+      return [h("h3", {}, L.t("usually_bought")), h("p", { class: "hint" }, L.t("usually_bought_hint")),
+        h("div", { class: "covers" }, data.usual.map((u) => {
+          const weeks = Math.max(1, Math.round(u.every_days / 7));
+          return h("label", { class: "check" },
+            h("input", { type: "checkbox", checked: picked.has(keyOf(u)), onchange: (e) => toggle(u, e.target.checked) }),
+            h("span", {}, L.bi(u.text_fi, u.text_en, { inline: true }),
+              h("small", {}, L.bi(`noin ${weeks} viikon välein · viimeksi ${Math.round(u.since_days / 7)} vk sitten`,
+                `about every ${weeks} week${weeks > 1 ? "s" : ""} · last ${Math.round(u.since_days / 7)} wk ago`, { inline: true }),
+                u.due ? [" · ", h("strong", {}, L.tt("due"))] : "")));
+        }))];
+    }
+
+    /** Everyday things that aren't food, by the shop they're usually bought in. */
+    function everydayPart() {
       const everyday = ings.ingredients.filter((g) => nonFood.has(g.section));
-      if (everyday.length) {
-        parts.push(h("h3", {}, L.t("everyday_things")), h("p", { class: "hint" }, L.t("everyday_hint")));
-        for (const s of shops) {
-          const here = everyday.filter((g) => (g.shops || [])[0] === s.id)
-            .sort((a, b) => L.text(a.name_fi, a.name_en).localeCompare(L.text(b.name_fi, b.name_en), L.main));
-          if (!here.length) continue;
-          const n = here.filter((g) => picked.has("i" + g.id)).length;
-          parts.push(h("details", { class: "shopgroup", open: n > 0 || openGroups.has(s.id), ontoggle: (e) => {
-            if (e.target.open) openGroups.add(s.id); else openGroups.delete(s.id);
-          } },
-            h("summary", {}, shopName(s, { inline: true }), n ? h("span", { class: "badge" }, String(n)) : null),
-            h("div", { class: "chips" }, here.map((g) => {
-              const on = picked.has("i" + g.id);
-              return h("button", { type: "button", class: "chip" + (on ? " on" : ""), "aria-pressed": String(on),
-                onclick: () => toggle({ ingredient_id: g.id, text_fi: g.name_fi, text_en: g.name_en, per_person: g.per_person, for: [] }, !on) },
-                on ? "✓ " : "+ ", L.text(g.name_fi, g.name_en));
-            }))));
-        }
-      }
-      body.replaceChildren(...parts);
+      if (!everyday.length) return [];
+      return [h("h3", {}, L.t("everyday_things")), h("p", { class: "hint" }, L.t("everyday_hint")), ...shops.map((s) => {
+        const here = everyday.filter((g) => (g.shops || [])[0] === s.id)
+          .sort((a, b) => L.text(a.name_fi, a.name_en).localeCompare(L.text(b.name_fi, b.name_en), L.main));
+        if (!here.length) return null;
+        const n = here.filter((g) => picked.has("i" + g.id)).length;
+        return h("details", { class: "shopgroup", open: n > 0 || openGroups.has(s.id), ontoggle: (e) => {
+          if (e.target.open) openGroups.add(s.id); else openGroups.delete(s.id);
+        } },
+          h("summary", {}, shopName(s, { inline: true }), n ? h("span", { class: "badge" }, String(n)) : null),
+          h("div", { class: "chips" }, here.map((g) => {
+            const on = picked.has("i" + g.id);
+            return h("button", { type: "button", class: "chip" + (on ? " on" : ""), "aria-pressed": String(on),
+              onclick: () => toggle(fromDictionary(g), !on) }, on ? "✓ " : "+ ", L.text(g.name_fi, g.name_en));
+          })));
+      })];
+    }
+    const fromDictionary = (g) => ({ ingredient_id: g.id, text_fi: g.name_fi, text_en: g.name_en, per_person: g.per_person });
+
+    function draw() {
+      const already = data.own.length ? h("p", { class: "hint" }, L.t("already_on_list", { inline: true }), ": ",
+        data.own.map((x) => L.text(x.fi, x.en)).join(", ")) : null;
+      const parts = afterConfirm ? [already, ...regularsPart(), ...usualPart(), ...chosenPart(), ...everydayPart()]
+        : [...chosenPart(), already, ...regularsPart(), ...usualPart(), ...everydayPart()];
+      body.replaceChildren(...parts.filter(Boolean));
     }
     const search = itemSearch({
-      sources: () => ({ ingredients: ings.ingredients, texts: [] }),
+      sources: () => ({ ingredients: ings.ingredients, texts: data.own_texts }),
       onPick: (x) => {
-        const g = x.ingredient_id ? byId[x.ingredient_id] : null;
-        toggle(g ? { ingredient_id: g.id, text_fi: g.name_fi, text_en: g.name_en, per_person: g.per_person, for: [] }
-          : { text_fi: x.text_fi, text_en: x.text_en, for: [], per_person: members.length > 0 }, true);
+        const g = byId[x.ingredient_id];
+        toggle(g ? fromDictionary(g) : { text_fi: x.text_fi, text_en: x.text_en, per_person: members.length > 0 }, true);
+        search.input.focus();               // ready for the next one
       },
     });
     draw();
     const dlg = h("dialog", { class: "wide moredlg" },
       h("form", { method: "dialog" },
-        h("h2", {}, L.t("what_else")),
-        h("p", { class: "hint" }, L.t("what_else_hint")),
+        h("h2", {}, L.t(afterConfirm ? "what_else" : "add"), next ? [" · ", L.t("next_list")] : null),
+        afterConfirm ? h("p", { class: "hint" }, L.t("what_else_hint")) : null,
         body,
         h("div", { class: "actions" },
-          h("button", { type: "button", onclick: () => dlg.close() }, L.t("skip", { inline: true })),
+          h("button", { type: "button", onclick: () => dlg.close() }, L.t(afterConfirm ? "skip" : "cancel", { inline: true })),
           h("button", { type: "submit", class: "primary" }, L.t("add_to_list", { inline: true })))));
     dlg.querySelector("form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const items = [...picked.values()].map((x) => ({
-        ingredient_id: x.ingredient_id || null, text_fi: x.text_fi || "", text_en: x.text_en || "",
-        amount: x.amount ?? null, unit: x.amount != null ? x.unit || "" : "", for: x.for || [] }));
+        ingredient_id: x.ingredient_id, text_fi: x.text_fi, text_en: x.text_en,
+        amount: x.amount, unit: x.amount != null ? x.unit : "", for: x.for,
+        list: x.where === "extra" ? "extra" : "main", shop: Number(x.where) || null }));
+      const btn = dlg.querySelector(".actions .primary");
+      btn.disabled = true;                  // a second tap would add everything twice
       try {
-        result = await api.post("/api/groceries/more", { plan: planId, regulars: regs.filter((x) => x.on).map((x) => x.r.id), items });
+        result = next ? await api.post("/api/groceries/next/more", { items })
+          : await api.post("/api/groceries/more", { plan: planId, regulars: [...regOn], items });
         dlg.close();
-      } catch (ex) { toast(ex.message, true); }
+      } catch (ex) { toast(ex.message, true); btn.disabled = false; return; }
+      if (afterConfirm) return;
+      for (const x of result.suggest_regulars || []) {
+        if (!confirm(`${L.text(x.text_fi, x.text_en)}: ${L.both("make_regular_q")}`)) continue;
+        try { await api.post("/api/regulars/save", { ...x, every: "week" }); toast(L.both("regular_added")); }
+        catch (ex) { toast(ex.message, true); }
+      }
     });
     dlg.addEventListener("close", () => { dlg.remove(); resolve(result); });
     document.body.append(dlg);

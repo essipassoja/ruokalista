@@ -990,6 +990,21 @@ class GroceryTest(PlannerTest):
             self.assertEqual(g.next_remove({"id": rid})["next"], [])
             with self.assertRaises(ValueError):
                 g.next_remove({"id": rid})
+            # the Add window for next week: nothing is there twice, and what's bad adds nothing
+            more = g.more("next")
+            self.assertEqual((more["plan"], more["extra_run"], more["own"]), (0, None, []))
+            with self.assertRaises(ValueError):
+                g.next_more({"items": [{"text_fi": "Ok"}, {"ingredient_id": 99999}]})
+            self.assertEqual(g.view()["next"], [])
+            v = g.next_more({"items": [{"ingredient_id": self.milk, "amount": "2", "unit": "l"}, {"text_fi": "Teippi", "shop": 5}]})
+            self.assertEqual([(x["fi"], x["amount"], x["shop"]) for x in v["next"]], [("Maito", 2, 1), ("Teippi", None, 5)])
+            more = g.more("next")
+            milk = next(r for r in more["regulars"] if r["id"] == reg["id"])
+            # added by hand on the week of the 16th: that counts as bought
+            self.assertEqual((milk["on_list"], milk["added"], milk["last"], milk["due"]), (True, False, "2027-01-16", True))
+            for x in v["next"]:
+                g.next_remove({"id": x["id"]})
+            self.assertEqual(g.more(pid)["extra_run"], "2027-01-21")
             server.plan_delete(None, {"id": pid})           # already shopped for: nothing comes back
             self.assertEqual(g.view()["next"], [])
             with self.assertRaises(ValueError):

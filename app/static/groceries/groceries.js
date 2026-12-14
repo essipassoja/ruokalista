@@ -2,11 +2,10 @@
 // order we walk through the store, then the other shops (butcher, pharmacy, clothes shop…). Both of us can tick items at the same time: the list is read again every
 // few seconds while it's open. Lines from recipes follow the plan; we add regular and own items here.
 (function () {
-  const HIDE = "ruokalista.hideTicked";
   const SHOP = "ruokalista.shopFilter";
   const POLL_MS = 5000;
   let D = null, V = null, ING = [];
-  let hideTicked = localStorage.getItem(HIDE) === "1";
+  let hideTicked = true;              // every time the page is opened; "Show ticked" shows them until then
   let shopFilter = localStorage.getItem(SHOP) || "all";        // "all" or a shop id
   let arranging = false, busy = 0, lastJson = "";
   // the next list is shown: things collected any day for the next shop, before that week has a plan
@@ -34,10 +33,12 @@
     render();
   }
 
+  /** A week's list. Without planId the page chooses: what's been collected for next week, if there is
+   *  anything, else the week we're shopping for. */
   async function load(planId) {
     try {
       const v = await api.get("/api/groceries" + (planId ? "?plan=" + planId : ""));
-      onNext = false;
+      onNext = !planId && v.next.length > 0;
       take(v);
       day = dayNow();
     } catch (e) { $("main").replaceChildren(h("p", { class: "empty" }, e.message)); return; }
@@ -51,7 +52,7 @@
       const today = dayNow();
       const v = await api.get("/api/groceries" + (D.plan && today === day ? "?plan=" + D.plan.id : ""));
       if (busy) return;
-      if (today !== day) onNext = false;
+      if (today !== day) onNext = v.next.length > 0;
       day = today;
       if (JSON.stringify(v) !== lastJson) take(v);
     } catch { /* offline for a moment: try again next time */ }
@@ -252,9 +253,8 @@
     L.fill();
     drawPeriod();
     const main = $("main");
-    $("addbar").hidden = false;
-    $("toolbar").hidden = showingNext();
-    fillList();
+    $("toolbar").hidden = false;
+    for (const id of ["progress", "showTicked", "arrange", "nextBtn"]) $(id).hidden = showingNext();
     if (showingNext()) {
       main.replaceChildren(nextPanel());
       if (!D.plan) main.append(h("section", { class: "panel empty" },
@@ -264,7 +264,7 @@
       return;
     }
     $("nextCount").textContent = D.next.length ? ` ${D.next.length}` : "";
-    $("hideTicked").setAttribute("aria-pressed", String(hideTicked));
+    $("showTicked").setAttribute("aria-pressed", String(!hideTicked));
     $("arrange").setAttribute("aria-pressed", String(arranging));
     const all = D.lines.filter((ln) => !ln.pantry);
     const done = all.filter((ln) => ln.ticked).length;
@@ -291,69 +291,14 @@
   }
 
   // ---------------- adding items ----------------
-  /** Where a new item goes: the grocery store, its extra run, or another shop. */
-  function fillList() {
-    const sel = $("list");
-    const was = sel.value;
-    const main = D?.shops ? mainShop() : null;
-    const opts = [h("option", { value: "main" }, main ? L.text(main.name_fi, main.name_en) : L.tt("main_shop"))];
-    if (D?.extra_run && !showingNext()) opts.push(h("option", { value: "extra" }, L.tt("extra_run")));
-    for (const s of D?.shops || []) if (!s.main) opts.push(h("option", { value: "shop:" + s.id }, L.text(s.name_fi, s.name_en)));
-    sel.replaceChildren(...opts);
-    if ([...sel.options].some((o) => o.value === was)) sel.value = was;
-    else if (shopFilter !== "all" && main && Number(shopFilter) !== main.id) sel.value = "shop:" + shopFilter;
-    sel.hidden = opts.length < 2;
-  }
   const sources = () => ({ ingredients: ING, texts: D?.own_texts || [] });
 
   function unitOptions(sel, value = "") {
     sel.replaceChildren(...V.units.map((u) => h("option", { value: u.key, selected: u.key === value }, u.key === "" ? "–" : unitText(V, u.key))));
   }
 
-  async function addItem(x) {
-    const amount = $("amount").value.trim();
-    const where = $("list").value || "main";
-    const next = showingNext();
-    const body = { amount: amount || null, unit: amount ? $("unit").value : "" };
-    if (!next) Object.assign(body, { plan: D.plan.id, list: where === "extra" ? "extra" : "main" });
-    if (where.startsWith("shop:")) body.shop = Number(where.slice(5));
-    if (x.ingredient_id) body.ingredient_id = x.ingredient_id; else Object.assign(body, { text_fi: x.text_fi, text_en: x.text_en });
-    const g = x.ingredient_id ? ING.find((i) => i.id === x.ingredient_id) : null;
-    if (g && body.shop && !g.shops.includes(body.shop)) delete body.shop;      // not sold there: its usual shop
-    if (g?.per_person && D.members.length) {
-      const who = await forWhomDialog(L.text(g.name_fi, g.name_en));
-      if (who === null) return;
-      body.for = who;
-    }
-    const v = await call(next ? "/api/groceries/next/add" : "/api/groceries/add", body);
-    if (!v) return;
-    $("amount").value = "";
-    if (v.already) toast(L.both("already_on_list"));
-    else if (x.isNew) offerDictionary(x, next ? v.id : Math.max(...v.lines.flatMap((ln) => ln.items.map((i) => i.id))), next);
-    if (v.suggest_regular && confirm(`${L.text(v.suggest_regular.text_fi, v.suggest_regular.text_en)}: ${L.both("make_regular_q")}`)) {
-      try { await api.post("/api/regulars/save", { ...v.suggest_regular, every: "week" }); toast(L.both("regular_added")); }
-      catch (e) { toast(e.message, true); }
-    }
-  }
-
-  /** A new item of our own: offer to save it in the dictionary, with the other language filled in. */
-  function offerDictionary(x, id, next) {
-    const bar = h("div", { class: "note offer" },
-      h("span", {}, `“${x.text_fi || x.text_en}”: `, L.t("save_to_dictionary_q", { inline: true })),
-      h("button", { type: "button", class: "small", onclick: async () => {
-        bar.remove();
-        const g = await ingredientDialog({ name_fi: x.text_fi, name_en: x.text_en, section: "other" });
-        if (g?.id) {
-          ING = (await api.get("/api/ingredients")).ingredients;
-          await call(next ? "/api/groceries/next/link" : "/api/groceries/link", { id, ingredient_id: g.id });
-        }
-      } }, L.t("save", { inline: true }), "…"),
-      h("button", { type: "button", class: "small ghost", onclick: () => bar.remove() }, L.t("no", { inline: true })));
-    document.querySelector(".offer")?.remove();
-    $("addbar").after(bar);
-  }
-
   // ---------------- regular items ----------------
+  /** Editing them; resolves when the window is closed. Opened from the Add window, and from Settings. */
   async function regularsManager() {
     let regs = (await api.get("/api/regulars")).regulars;
     const box = h("div", { class: "regs" });
@@ -384,6 +329,8 @@
     const search = itemSearch({ sources, placeholder: "add_regular", onPick: (x) => save({}, {
       ingredient_id: x.ingredient_id || null, text_fi: x.text_fi || "", text_en: x.text_en || "", every: "week" }) });
     draw();
+    let done;
+    const closed = new Promise((ok) => { done = ok; });
     const dlg = h("dialog", { class: "wide" },
       h("form", { method: "dialog" },
         h("h2", {}, L.t("regulars")),
@@ -391,19 +338,15 @@
         search.el,
         box,
         h("div", { class: "actions" },
-          D?.plan ? h("button", { type: "button", onclick: async () => {
-            dlg.close();
-            const v = await moreDialog(D.plan.id);
-            if (v) take({ ...D, ...v });
-          } }, L.t("add_regulars_now", { inline: true })) : null,
           h("button", { type: "submit", class: "primary" }, L.t("close", { inline: true })))));
     dlg.addEventListener("close", () => {
       dlg.remove();
       if (location.hash) history.replaceState(null, "", location.pathname + location.search);
-      if (D?.plan) load(D.plan.id);
+      done();
     });
     document.body.append(dlg);
     dlg.showModal();
+    return closed;
   }
 
   // ---------------- start ----------------
@@ -412,9 +355,6 @@
       V = await vocab();
       ING = (await api.get("/api/ingredients")).ingredients;
     } catch (e) { $("main").replaceChildren(h("p", { class: "empty" }, e.message)); return; }
-    unitOptions($("unit"), "kpl");
-    fillList();
-    $("search").replaceWith(itemSearch({ sources, onPick: addItem }).el);
     $("prev").onclick = () => {
       if (showingNext()) { onNext = false; render(); return; }
       const p = [...D.plans].reverse().find((x) => x.start < D.plan.start);
@@ -430,11 +370,14 @@
       onNext = true;
       render();
     };
-    $("hideTicked").onclick = () => { hideTicked = !hideTicked; localStorage.setItem(HIDE, hideTicked ? "1" : "0"); render(); };
+    $("showTicked").onclick = () => { hideTicked = !hideTicked; render(); };
     $("arrange").onclick = () => { arranging = !arranging; render(); };
-    $("regularsBtn").onclick = () => regularsManager().catch((e) => toast(e.message, true));
-    $("moreBtn").onclick = async () => { const v = await moreDialog(D.plan.id); if (v) take({ ...D, ...v }); };
-    L.onChange(() => { fillList(); unitOptions($("unit"), $("unit").value); if (D) render(); });
+    $("moreBtn").onclick = async () => {
+      const v = await moreDialog(showingNext() ? "next" : D.plan.id, { editRegulars: regularsManager });
+      if (v) take({ ...D, ...v });
+      try { ING = (await api.get("/api/ingredients")).ingredients; } catch { /* the old ones will do */ }
+    };
+    L.onChange(() => { if (D) render(); });
     setInterval(refresh, POLL_MS);
     document.addEventListener("visibilitychange", refresh);
     // The address used to keep the week that was shown, and phones reopen the last address: the
