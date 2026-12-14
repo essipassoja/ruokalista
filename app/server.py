@@ -222,6 +222,12 @@ class App:
     def grocery_link(self, _q, body):
         return self.groceries.link(body)
 
+    def week_add(self, _q, body):
+        return self.groceries.week_add(body)
+
+    def week_remove(self, _q, body):
+        return self.groceries.week_remove(body)
+
     def next_add(self, _q, body):
         return self.groceries.next_add(body)
 
@@ -287,6 +293,7 @@ class App:
         "/api/plan/session/side": "session_side",
         "/api/plan/holiday": "plan_holiday", "/api/photos/cover": "photo_cover", "/api/photos/delete": "photo_delete",
         "/api/groceries/add": "grocery_add", "/api/groceries/remove": "grocery_remove", "/api/groceries/link": "grocery_link",
+        "/api/groceries/week/add": "week_add", "/api/groceries/week/remove": "week_remove",
         "/api/groceries/next/add": "next_add", "/api/groceries/next/more": "next_more", "/api/groceries/next/remove": "next_remove",
         "/api/groceries/next/link": "next_link", "/api/groceries/next/move": "next_move",
         "/api/groceries/tick": "grocery_tick", "/api/groceries/untick": "grocery_untick",

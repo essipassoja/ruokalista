@@ -255,6 +255,15 @@ MIGRATIONS = [
         added         TEXT NOT NULL               -- the day it was put on the list
     );
     """,
+    # 12: several weeks ahead: each week added on the grocery page is its own list to collect things on, until
+    #     its menu is confirmed. What was on the one next list goes to the week after the last confirmed one.
+    """
+    CREATE TABLE grocery_weeks (start TEXT PRIMARY KEY);      -- a Saturday, like plans.start
+    ALTER TABLE next_items ADD COLUMN week TEXT NOT NULL DEFAULT '';
+    UPDATE next_items SET week = max(date('now', 'localtime', '-6 days', 'weekday 6'),
+        coalesce((SELECT date(max(start), '+7 days') FROM plans WHERE status='confirmed'), ''));
+    INSERT INTO grocery_weeks SELECT DISTINCT week FROM next_items;
+    """,
 ]
 
 

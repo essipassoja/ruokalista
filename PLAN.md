@@ -290,18 +290,20 @@ on a Sunday.
 - Grouped by store section, in the order sections come in our store (**Prisma Kempele**). There is a default order, then
   we set our own once by dragging while walking through the store.
 - Pantry staples hidden, or shown as a "check you have these" list
-- Ticked items are hidden unless *Show ticked* is on
+- Ticked items are hidden; *Show ticked* / *Hide ticked* is in the list's own box, when something is ticked
 - One **Add** button for everything: our own items (e.g. toilet paper) with a search box that finds them in **both
   languages** (see below), regular items and editing them, usual and everyday things. Nothing is ticked beforehand there.
 - Both of us can tick items off at the same time; the open list refreshes every few seconds
 - Changes after confirming (swapping a dish) update the list but keep ticks on items still needed
 
-### Next week: collecting things before the week is planned
-- The grocery page opens on it when something has been collected.
-- One running list that isn't tied to a week, open any day: toothpaste noticed on Monday goes there at once.
-- Confirming a week moves its items to that week's list, where they are like any item we added. Items put there
-  after that week's shopping day stay, so confirming the current week again (after a change) doesn't take them.
-- An item can be moved to the current list by hand, e.g. for the extra run.
+### Add new week: collecting things before the week is planned
+- **Add new week** is shown only on the newest week's list. It adds the week after it and opens it; the button is then
+  on that one and no longer on the earlier ones. An empty week added by mistake can be removed.
+- Each added week is its own list, open any day: toothpaste noticed on Monday goes there at once. The grocery page
+  opens on the first one that has something on it.
+- Confirming a week's menu moves its items to the week's shopping list, where they are like any item we added. Items
+  left on an earlier week that never got a menu come along; later weeks keep theirs.
+- An item can be moved to the planned week's list by hand, e.g. for the extra run.
 - A regular item that's already there isn't ticked again in "What else?".
 
 ### Shops: more than food
@@ -413,7 +415,7 @@ sahkovahti's front page could later show today's menu.
 (plan, recipe, cook date, locked, scale), `session_slots` (session, date, breakfast/lunch/dinner; several sessions can share a
 slot, e.g. a holiday meal), `slot_guests` (date, meal, adults, kids), `plan_attendance` (plan, member, date, meal, home yes/no: the
 answers to "who is home this week"), `regular_items` (ingredient or own text, amount,
-unit, how often), `next_items` (the next list), `grocery_items` (plan, ingredient or own text, amount, unit, list main/extra, from recipe/regular/own,
+unit, how often), `grocery_weeks` (weeks added before they have a plan), `next_items` (what's collected for them), `grocery_items` (plan, ingredient or own text, amount, unit, list main/extra, from recipe/regular/own,
 ticked), `photos` (recipe, file name, date taken, cover yes/no), `meta` (settings as JSON, like sahkovahti).
 What we've cooked before comes from confirmed plans.
 
