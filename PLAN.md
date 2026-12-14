@@ -294,6 +294,13 @@ on a Sunday.
 - Both of us can tick items off at the same time; the open list refreshes every few seconds
 - Changes after confirming (swapping a dish) update the list but keep ticks on items still needed
 
+### Next list: collecting things before the week is planned
+- One running list that isn't tied to a week, open any day: toothpaste noticed on Monday goes there at once.
+- Confirming a week moves its items to that week's list, where they are like any item we added. Items put there
+  after that week's shopping day stay, so confirming the current week again (after a change) doesn't take them.
+- An item can be moved to the current list by hand, e.g. for the extra run.
+- A regular item that's already there isn't ticked again in "What else?".
+
 ### Shops: more than food
 The list covers everything we buy, not only food: diapers, wipes, deodorant, cleaning things and laundry detergent
 from the grocery store, meat from the butcher, clothes from the clothes shop, medicine from the pharmacy…
@@ -403,7 +410,7 @@ sahkovahti's front page could later show today's menu.
 (plan, recipe, cook date, locked, scale), `session_slots` (session, date, breakfast/lunch/dinner; several sessions can share a
 slot, e.g. a holiday meal), `slot_guests` (date, meal, adults, kids), `plan_attendance` (plan, member, date, meal, home yes/no: the
 answers to "who is home this week"), `regular_items` (ingredient or own text, amount,
-unit, how often), `grocery_items` (plan, ingredient or own text, amount, unit, list main/extra, from recipe/regular/own,
+unit, how often), `next_items` (the next list), `grocery_items` (plan, ingredient or own text, amount, unit, list main/extra, from recipe/regular/own,
 ticked), `photos` (recipe, file name, date taken, cover yes/no), `meta` (settings as JSON, like sahkovahti).
 What we've cooked before comes from confirmed plans.
 

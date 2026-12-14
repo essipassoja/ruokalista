@@ -935,6 +935,66 @@ class GroceryTest(PlannerTest):
         ln = self.line(self.g.view(pid), "Test fish", "extra")
         self.assertEqual((ln["amounts"][0]["packs"], ln["amounts"][0]["pack"]), (2, 400))
 
+    def test_next_list(self):
+        from unittest import mock
+        server = App(Config(db_path=Path("unused/x.db")), self.store, self.settings, self.planner)
+        g = server.groceries
+        essi = next(m["id"] for m in self.settings.members() if m["name"] == "Essi")
+        reg = g.save_regular({"ingredient_id": self.milk, "amount": 1, "unit": "l", "every": "week"})["regulars"][0]
+
+        def on(day):
+            return mock.patch.object(self.settings, "today", return_value=date.fromisoformat(day))
+
+        def names(v):
+            return [x["en"] or x["fi"] for x in v["next"]]
+        with on("2027-01-11"):                              # a Monday, no plans at all
+            v = g.next_add({"ingredient_id": self.milk, "amount": 2, "unit": "l"})
+            self.assertFalse(v["already"])
+            v = g.next_add({"text_fi": "Hammastikut", "for": [essi], "shop": 3})
+            self.assertEqual((v["next"][1]["for"], v["next"][1]["shop"]), (["Essi"], 3))
+            v = g.next_add({"text_fi": "hammastikut"})      # again: no second row, nothing forgotten
+            self.assertEqual((v["already"], len(v["next"]), v["next"][1]["for"]), (True, 2, ["Essi"]))
+            v = g.view()
+            self.assertEqual((v["plan"], names(v), v["next_week"]), (None, ["Milk", "Hammastikut"], "2027-01-09"))
+            pid = self.planner.create({"start": "2027-01-16", "suggest": False})["plan"]["id"]
+            self.assertEqual(len(g.view()["next"]), 2)      # a draft doesn't take them
+            server.plan_status(None, {"id": pid, "confirmed": True})
+            v = g.view(pid)
+            self.assertEqual((v["next"], v["next_week"]), ([], "2027-01-23"))
+            self.assertEqual(self.line(v, "Milk")["amounts"], [{"amount": 2, "unit": "l"}])
+            own = next(x for x in v["lines"] if x["fi"] == "Hammastikut")
+            self.assertEqual((own["for"], own["shop"]), (["Essi"], 3))
+            more = g.more(pid)
+            self.assertTrue(next(r for r in more["regulars"] if r["id"] == reg["id"])["on_list"])
+            self.assertEqual([x["fi"] for x in more["own"]], ["Maito", "Hammastikut"])
+        with on("2027-01-20"):                              # midweek: confirming this week again takes nothing
+            v = g.next_add({"text_fi": "Talouspaperi"})
+            g.next_add({"text_fi": "Patterit"})
+            server.plan_status(None, {"id": pid, "confirmed": False})
+            server.plan_status(None, {"id": pid, "confirmed": True})
+            self.assertEqual(names(g.view()), ["Talouspaperi", "Patterit"])
+            v = g.next_move({"id": v["id"], "plan": pid})   # needed already
+            self.assertEqual(names(v), ["Patterit"])
+            self.assertTrue(any(x["fi"] == "Talouspaperi" for x in v["lines"]))
+            p2 = self.planner.create({"start": "2027-01-23", "suggest": False})["plan"]["id"]
+            server.plan_status(None, {"id": p2, "confirmed": True})
+            self.assertEqual(g.view()["next"], [])
+            g.add({"plan": p2, "text_fi": "Ostettu"})
+            g.tick({"plan": p2, "key": "tostettu:main", "ticked": True})
+            server.plan_delete(None, {"id": p2})            # planned again: what we added isn't lost
+            v = g.view()
+            self.assertEqual(names(v), ["Patterit"])
+            rid = v["next"][0]["id"]
+            v = g.next_link({"id": rid, "ingredient_id": self.salt})
+            self.assertEqual(v["next"][0]["ingredient_id"], self.salt)
+            self.assertEqual(g.next_remove({"id": rid})["next"], [])
+            with self.assertRaises(ValueError):
+                g.next_remove({"id": rid})
+            server.plan_delete(None, {"id": pid})           # already shopped for: nothing comes back
+            self.assertEqual(g.view()["next"], [])
+            with self.assertRaises(ValueError):
+                g.next_add({"text_fi": " "})
+
     def test_which_week_is_shown(self):
         from unittest import mock
         salty = self.store.save_recipe({"name_fi": "Suolainen", "portions": 4, "keeps_days": 1, "items": [
@@ -1233,6 +1293,7 @@ class ServerTest(unittest.TestCase):
             c.execute("INSERT INTO meta(key, value) VALUES('settings', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                       (json.dumps({"calendar_urls": secret, "default_lang": "en"}),))
             c.execute("INSERT INTO members(name, birth_year) VALUES('Salanimi', 1990)")
+            c.execute("INSERT INTO next_items(text_fi, added) VALUES('Salatuote', '2031-01-01')")
             c.execute("INSERT INTO holidays(key, name_fi, start, end) VALUES('own_77', 'Salasynttärit', '05-05', '05-05')")
             c.execute("INSERT INTO recipe_holidays(recipe_id, holiday) VALUES(?, 'own_77')", (rid,))
             plan = c.execute("INSERT INTO plans(start, shop_day) VALUES('2031-01-04', 'sat')").lastrowid
@@ -1248,7 +1309,7 @@ class ServerTest(unittest.TestCase):
             z.extractall(folder)
             return z.namelist(), folder / "ruokalista.db"
 
-        private = [secret, "Salanimi", "Salasynttärit", "Salaostos"]
+        private = [secret, "Salanimi", "Salasynttärit", "Salaostos", "Salatuote"]
         names, path = restored("what=all")
         self.assertIn(photo.lstrip("/"), names)
         raw = path.read_bytes()
@@ -1283,6 +1344,7 @@ class ServerTest(unittest.TestCase):
             if before is not None:
                 c.execute("INSERT INTO meta(key, value) VALUES('settings', ?)", (before,))
             c.execute("DELETE FROM members WHERE name='Salanimi'")
+            c.execute("DELETE FROM next_items")
             c.execute("DELETE FROM holidays WHERE key='own_77'")
             c.execute("DELETE FROM plans WHERE id=?", (plan,))
         self.call("/api/recipes/delete", {"id": rid})

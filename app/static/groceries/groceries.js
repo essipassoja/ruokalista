@@ -9,6 +9,9 @@
   let hideTicked = localStorage.getItem(HIDE) === "1";
   let shopFilter = localStorage.getItem(SHOP) || "all";        // "all" or a shop id
   let arranging = false, busy = 0, lastJson = "";
+  // the next list is shown: things collected any day for the next shop, before that week has a plan
+  let onNext = false;
+  const showingNext = () => onNext || !D?.plan;
 
   // ---------------- small helpers ----------------
   const dayLabel = (iso) => L.day(iso);
@@ -33,7 +36,9 @@
 
   async function load(planId) {
     try {
-      take(await api.get("/api/groceries" + (planId ? "?plan=" + planId : "")));
+      const v = await api.get("/api/groceries" + (planId ? "?plan=" + planId : ""));
+      onNext = false;
+      take(v);
       day = dayNow();
     } catch (e) { $("main").replaceChildren(h("p", { class: "empty" }, e.message)); return; }
   }
@@ -41,11 +46,12 @@
   /** The list again, quietly: someone else may have ticked something. On a new day the server
    *  chooses the week again. */
   async function refresh() {
-    if (!D?.plan || busy || arranging || document.querySelector("dialog[open]") || document.visibilityState !== "visible") return;
+    if (!D || busy || arranging || document.querySelector("dialog[open]") || document.visibilityState !== "visible") return;
     try {
       const today = dayNow();
-      const v = await api.get("/api/groceries" + (today === day ? "?plan=" + D.plan.id : ""));
+      const v = await api.get("/api/groceries" + (D.plan && today === day ? "?plan=" + D.plan.id : ""));
       if (busy) return;
+      if (today !== day) onNext = false;
       day = today;
       if (JSON.stringify(v) !== lastJson) take(v);
     } catch { /* offline for a moment: try again next time */ }
@@ -55,7 +61,7 @@
     busy++;
     try {
       const v = await api.post(url, body);
-      if (v.lines) take({ ...D, ...v });
+      if (v.lines || v.next) take({ ...D, ...v });
       return v;
     } catch (e) { toast(e.message, true); return null; }
     finally { busy--; }
@@ -64,10 +70,15 @@
   // ---------------- header ----------------
   function drawPeriod() {
     const nav = $("prev").parentElement;
-    nav.hidden = !D.plan;
-    if (!D.plan) return;
-    $("prev").disabled = !D.plans.some((p) => p.start < D.plan.start);
-    $("next").disabled = !D.plans.some((p) => p.start > D.plan.start);
+    nav.hidden = false;
+    $("next").disabled = showingNext();          // the next list is the last one
+    $("prev").disabled = showingNext() ? !D.plan : !D.plans.some((p) => p.start < D.plan.start);
+    if (showingNext()) {
+      $("range").replaceChildren(L.t("next_list"));
+      $("periodInfo").replaceChildren(h("a", { class: "badge", href: "/plan?start=" + D.next_week },
+        L.t("plan_the_week", { inline: true }), " ", dayLabel(D.next_week), " →"));
+      return;
+    }
     $("range").replaceChildren(dayLabel(D.plan.start), " – ", dayLabel(D.plan.end));
     $("periodInfo").replaceChildren(...[
       h("span", { class: "badge" }, "🛒 ", L.t("shopping_on", { inline: true }), " ", dayLabel(D.plan.shop_date)),
@@ -94,6 +105,28 @@
         ln.shops.map((id) => h("option", { value: id, selected: id === ln.shop }, L.text(shopById(id)?.name_fi, shopById(id)?.name_en)))) : null,
       own.length ? h("button", { type: "button", class: "icon ghost small danger", title: L.both("remove"),
         "aria-label": L.both("remove"), onclick: () => call("/api/groceries/remove", { id: own[own.length - 1].id }) }, "✕") : null);
+  }
+
+  /** What's been collected for the next shop. */
+  function nextPanel() {
+    const amount = (x) => x.amount != null ? `${L.num(x.amount)} ${unitText(V, x.unit)}`.trim() : "";
+    const row = (x) => {
+      const shop = shopById(x.shop);
+      return h("li", { class: "line nextline" },
+        h("span", { class: "lname" }, L.bi(x.fi, x.en),
+          x.for.length ? h("small", { class: "for" }, "→\u00a0", x.for.join(", ")) : null,
+          shop && !shop.main ? h("small", { class: "muted" }, "🏪 ", L.text(shop.name_fi, shop.name_en)) : null),
+        h("span", { class: "amt" }, amount(x)),
+        D.plan ? h("button", { type: "button", class: "small", title: L.both("move_to_list"), "aria-label": `${L.both("move_to_list")} ${L.text(x.fi, x.en)}`, onclick: async () => {
+          if (await call("/api/groceries/next/move", { id: x.id, plan: D.plan.id })) toast(L.both("moved_to_list"));
+        } }, "← 🛒 ", dayLabel(D.plan.start)) : null,
+        h("button", { type: "button", class: "icon ghost small danger", title: L.both("remove"), "aria-label": L.both("remove"),
+          onclick: () => call("/api/groceries/next/remove", { id: x.id }) }, "✕"));
+    };
+    return h("section", { class: "panel" },
+      h("p", { class: "hint" }, L.t("next_list_hint")),
+      D.plan && D.next.length ? h("p", { class: "hint" }, L.t("next_move_hint")) : null,
+      D.next.length ? h("ul", { class: "lines" }, D.next.map(row)) : h("p", { class: "empty" }, L.t("next_list_empty")));
   }
 
   function sections(lines) {
@@ -219,14 +252,18 @@
     L.fill();
     drawPeriod();
     const main = $("main");
-    $("addbar").hidden = $("toolbar").hidden = !D.plan;
-    if (!D.plan) {
-      main.replaceChildren(h("section", { class: "panel empty" },
+    $("addbar").hidden = false;
+    $("toolbar").hidden = showingNext();
+    fillList();
+    if (showingNext()) {
+      main.replaceChildren(nextPanel());
+      if (!D.plan) main.append(h("section", { class: "panel empty" },
         h("p", {}, L.t("no_list")),
         h("a", { class: "btn primary", href: D.draft ? "/plan?start=" + D.draft : "/plan" }, L.t("plan", { inline: true }), " →")));
+      showOffline(main);
       return;
     }
-    fillList();
+    $("nextCount").textContent = D.next.length ? ` ${D.next.length}` : "";
     $("hideTicked").setAttribute("aria-pressed", String(hideTicked));
     $("arrange").setAttribute("aria-pressed", String(arranging));
     const all = D.lines.filter((ln) => !ln.pantry);
@@ -260,7 +297,7 @@
     const was = sel.value;
     const main = D?.shops ? mainShop() : null;
     const opts = [h("option", { value: "main" }, main ? L.text(main.name_fi, main.name_en) : L.tt("main_shop"))];
-    if (D?.extra_run) opts.push(h("option", { value: "extra" }, L.tt("extra_run")));
+    if (D?.extra_run && !showingNext()) opts.push(h("option", { value: "extra" }, L.tt("extra_run")));
     for (const s of D?.shops || []) if (!s.main) opts.push(h("option", { value: "shop:" + s.id }, L.text(s.name_fi, s.name_en)));
     sel.replaceChildren(...opts);
     if ([...sel.options].some((o) => o.value === was)) sel.value = was;
@@ -276,7 +313,9 @@
   async function addItem(x) {
     const amount = $("amount").value.trim();
     const where = $("list").value || "main";
-    const body = { plan: D.plan.id, list: where === "extra" ? "extra" : "main", amount: amount || null, unit: amount ? $("unit").value : "" };
+    const next = showingNext();
+    const body = { amount: amount || null, unit: amount ? $("unit").value : "" };
+    if (!next) Object.assign(body, { plan: D.plan.id, list: where === "extra" ? "extra" : "main" });
     if (where.startsWith("shop:")) body.shop = Number(where.slice(5));
     if (x.ingredient_id) body.ingredient_id = x.ingredient_id; else Object.assign(body, { text_fi: x.text_fi, text_en: x.text_en });
     const g = x.ingredient_id ? ING.find((i) => i.id === x.ingredient_id) : null;
@@ -286,10 +325,11 @@
       if (who === null) return;
       body.for = who;
     }
-    const v = await call("/api/groceries/add", body);
+    const v = await call(next ? "/api/groceries/next/add" : "/api/groceries/add", body);
     if (!v) return;
     $("amount").value = "";
-    if (x.isNew) offerDictionary(x, v);
+    if (v.already) toast(L.both("already_on_list"));
+    else if (x.isNew) offerDictionary(x, next ? v.id : Math.max(...v.lines.flatMap((ln) => ln.items.map((i) => i.id))), next);
     if (v.suggest_regular && confirm(`${L.text(v.suggest_regular.text_fi, v.suggest_regular.text_en)}: ${L.both("make_regular_q")}`)) {
       try { await api.post("/api/regulars/save", { ...v.suggest_regular, every: "week" }); toast(L.both("regular_added")); }
       catch (e) { toast(e.message, true); }
@@ -297,8 +337,7 @@
   }
 
   /** A new item of our own: offer to save it in the dictionary, with the other language filled in. */
-  function offerDictionary(x, v) {
-    const id = Math.max(...v.lines.flatMap((ln) => ln.items.map((i) => i.id)));
+  function offerDictionary(x, id, next) {
     const bar = h("div", { class: "note offer" },
       h("span", {}, `“${x.text_fi || x.text_en}”: `, L.t("save_to_dictionary_q", { inline: true })),
       h("button", { type: "button", class: "small", onclick: async () => {
@@ -306,7 +345,7 @@
         const g = await ingredientDialog({ name_fi: x.text_fi, name_en: x.text_en, section: "other" });
         if (g?.id) {
           ING = (await api.get("/api/ingredients")).ingredients;
-          await call("/api/groceries/link", { id, ingredient_id: g.id });
+          await call(next ? "/api/groceries/next/link" : "/api/groceries/link", { id, ingredient_id: g.id });
         }
       } }, L.t("save", { inline: true }), "…"),
       h("button", { type: "button", class: "small ghost", onclick: () => bar.remove() }, L.t("no", { inline: true })));
@@ -377,12 +416,19 @@
     fillList();
     $("search").replaceWith(itemSearch({ sources, onPick: addItem }).el);
     $("prev").onclick = () => {
+      if (showingNext()) { onNext = false; render(); return; }
       const p = [...D.plans].reverse().find((x) => x.start < D.plan.start);
       if (p) load(p.id);
     };
     $("next").onclick = () => {
       const p = D.plans.find((x) => x.start > D.plan.start);
-      if (p) load(p.id);
+      if (p) load(p.id); else { onNext = true; render(); }
+    };
+    $("nextBtn").onclick = async () => {
+      const last = D.plans[D.plans.length - 1];         // it comes after the last week, also seen from an older one
+      if (last && last.start > D.plan.start) await load(last.id);
+      onNext = true;
+      render();
     };
     $("hideTicked").onclick = () => { hideTicked = !hideTicked; localStorage.setItem(HIDE, hideTicked ? "1" : "0"); render(); };
     $("arrange").onclick = () => { arranging = !arranging; render(); };
@@ -393,8 +439,10 @@
     document.addEventListener("visibilitychange", refresh);
     // The address used to keep the week that was shown, and phones reopen the last address: the
     // page always starts from the week we're shopping for, other weeks are behind the arrows.
+    // The plan page asks for its own week with ?show=, once.
+    const show = new URLSearchParams(location.search).get("show");
     if (location.search) history.replaceState(null, "", "/groceries" + location.hash);
-    await load();
+    await load(show);
     if (location.hash === "#regulars") regularsManager().catch((e) => toast(e.message, true));
   });
 })();

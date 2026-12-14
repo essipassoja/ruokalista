@@ -49,6 +49,10 @@ gets learned along the way. The full plan is in [PLAN.md](PLAN.md).
   ticked), what we **usually buy about now** (the interval learnt from earlier lists, ticked when it's time),
   a search for anything, and everyday things by shop. An own item added three weeks in a row is offered as a
   regular item.
+  **Next list**: things noticed to be running out can be collected any day, without planning the next week (the
+  arrow past the last week, or the *Next list* button). They move to that week's list when it's confirmed; one
+  needed sooner can be moved to the current list. Deleting a week that hasn't been shopped for puts the items we
+  added ourselves back on the next list.
   Preserving recipes only put what we buy on the list, not the garden produce; "not for kids" meals add Piltti jars.
 
 - **Holiday food**: recipes are marked for Christmas, New Year, Shrove Tuesday, Easter, May Day, Midsummer,
@@ -204,6 +208,8 @@ All JSON. Changes are `POST` with `Content-Type: application/json`.
 | `GET /api/groceries?plan=N` | a plan's grocery list (default: the confirmed week we're shopping for; the next one once everything is ticked) |
 | `POST /api/groceries/add` | `{"plan", "ingredient_id" \| "text_fi"/"text_en", "amount"?, "unit"?, "list": "main" \| "extra", "shop"?, "for"?: [member ids]}` |
 | `POST /api/groceries/remove`, `…/link` | an own item: `{"id"}`, `{"id", "ingredient_id"}` |
+| `POST /api/groceries/next/add` | an item for the next shop, before that week has a plan: as in `add`, without `plan` and `list`. The list is `next` in `GET /api/groceries` |
+| `POST /api/groceries/next/remove`, `…/link`, `…/move` | `{"id"}`, `{"id", "ingredient_id"}`, `{"id", "plan"}`: onto that week's list |
 | `POST /api/groceries/tick` | `{"plan", "key", "ticked"}`; `…/untick` `{"plan"}` clears them all |
 | `POST /api/groceries/order` | `{"order": [section keys]}`: the store order |
 | `GET /api/groceries/regulars?plan=N` | regular items, which are due, which are on that list |

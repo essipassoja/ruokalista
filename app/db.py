@@ -240,6 +240,21 @@ MIGRATIONS = [
     ALTER TABLE recipes ADD COLUMN dish TEXT NOT NULL DEFAULT 'complete';
     ALTER TABLE sessions ADD COLUMN side_of INTEGER REFERENCES sessions(id) ON DELETE CASCADE;
     """,
+    # 11: the next list: things noticed to be running out, collected any day without a week plan. They move
+    #     to a week's own items (grocery_items) when that week is confirmed.
+    """
+    CREATE TABLE next_items (
+        id            INTEGER PRIMARY KEY,
+        ingredient_id INTEGER REFERENCES ingredients(id) ON DELETE SET NULL,
+        text_fi       TEXT NOT NULL DEFAULT '',
+        text_en       TEXT NOT NULL DEFAULT '',
+        amount        REAL,
+        unit          TEXT NOT NULL DEFAULT '',
+        for_ids       TEXT NOT NULL DEFAULT '',
+        shop_id       INTEGER REFERENCES shops(id) ON DELETE SET NULL,
+        added         TEXT NOT NULL               -- the day it was put on the list
+    );
+    """,
 ]
 
 

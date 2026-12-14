@@ -38,6 +38,12 @@ a.badge { text-decoration: none; color: var(--accent-strong); }
 .line.ticked .lname .main, .line.ticked .amt { text-decoration: line-through; color: var(--muted); }
 .pantry summary { cursor: pointer; padding: 2px 0; }
 
+/* the next list: no ticking, so a plain row with its buttons */
+.nextline { gap: 8px; padding: 8px 2px; min-height: 52px; }
+.nextline .lname { flex: 1; min-width: 0; overflow-wrap: anywhere; display: grid; gap: 1px; font-weight: 600; font-size: 16.5px; }
+.nextline .amt { font-weight: 650; white-space: nowrap; }
+.nextline button { flex: none; white-space: nowrap; }
+
 /* arranging sections */
 .arrange { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 4px; }
 .arrange li { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }

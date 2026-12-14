@@ -170,6 +170,7 @@ class App:
         return self.planner.create(body)
 
     def plan_delete(self, _q, body):
+        self.groceries.week_deleted(body.get("id"))
         return self.planner.delete(body.get("id"))
 
     def plan_suggest(self, _q, body):
@@ -182,7 +183,10 @@ class App:
         return self.planner.add_specials(body)
 
     def plan_status(self, _q, body):
-        return self.planner.set_status(body)
+        answer = self.planner.set_status(body)
+        if body.get("confirmed"):
+            self.groceries.week_confirmed(body.get("id"))
+        return answer
 
     def plan_day(self, _q, body):
         return self.planner.set_day(body)
@@ -217,6 +221,18 @@ class App:
 
     def grocery_link(self, _q, body):
         return self.groceries.link(body)
+
+    def next_add(self, _q, body):
+        return self.groceries.next_add(body)
+
+    def next_remove(self, _q, body):
+        return self.groceries.next_remove(body)
+
+    def next_link(self, _q, body):
+        return self.groceries.next_link(body)
+
+    def next_move(self, _q, body):
+        return self.groceries.next_move(body)
 
     def grocery_tick(self, _q, body):
         return self.groceries.tick(body)
@@ -268,6 +284,8 @@ class App:
         "/api/plan/session/side": "session_side",
         "/api/plan/holiday": "plan_holiday", "/api/photos/cover": "photo_cover", "/api/photos/delete": "photo_delete",
         "/api/groceries/add": "grocery_add", "/api/groceries/remove": "grocery_remove", "/api/groceries/link": "grocery_link",
+        "/api/groceries/next/add": "next_add", "/api/groceries/next/remove": "next_remove",
+        "/api/groceries/next/link": "next_link", "/api/groceries/next/move": "next_move",
         "/api/groceries/tick": "grocery_tick", "/api/groceries/untick": "grocery_untick",
         "/api/groceries/order": "grocery_order", "/api/groceries/more": "grocery_add_more", "/api/groceries/shop": "grocery_shop", "/api/groceries/regulars/set": "plan_set_regulars",
         "/api/regulars/save": "regular_save", "/api/regulars/delete": "regular_delete",

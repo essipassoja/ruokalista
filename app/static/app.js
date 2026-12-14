@@ -355,7 +355,7 @@ async function moreDialog(planId) {
   const nonFood = new Set(V.sections.filter((s) => !s.food).map((s) => s.key));
   const byId = Object.fromEntries(ings.ingredients.map((g) => [g.id, g]));
   const anyAdded = data.regulars.some((x) => x.added);
-  const regs = data.regulars.map((r) => ({ r, on: r.added || (r.due && !anyAdded) }));
+  const regs = data.regulars.map((r) => ({ r, on: r.added || (r.due && !anyAdded && !r.on_list) }));
   // chosen things other than regular items: key → {ingredient_id | text, for, amount, unit, per_person, label}
   const picked = new Map();
   const keyOf = (x) => x.ingredient_id ? "i" + x.ingredient_id : "t" + fold(x.text_fi || x.text_en);
@@ -375,13 +375,15 @@ async function moreDialog(planId) {
     }
     function draw() {
       const parts = [];
+      if (data.own.length) parts.push(h("p", { class: "hint" }, L.t("already_on_list", { inline: true }), ": ",
+        data.own.map((x) => L.text(x.fi, x.en)).join(", ")));
       if (regs.length) {
         parts.push(h("h3", {}, L.t("regulars")), h("div", { class: "covers" }, regs.map((x) => {
           const r = x.r;
           return h("label", { class: "check" },
             h("input", { type: "checkbox", checked: x.on, onchange: (e) => { x.on = e.target.checked; } }),
             h("span", {}, L.bi(r.text_fi, r.text_en, { inline: true }),
-              h("small", {}, [amountText(r.amount, r.unit), L.tt("every_" + r.every), r.due ? L.tt("due") : "",
+              h("small", {}, [amountText(r.amount, r.unit), L.tt("every_" + r.every), r.due ? L.tt("due") : "", r.on_list && !r.added ? L.tt("already_on_list") : "",
                 r.for?.length ? "→ " + r.for.map((id) => members.find((m) => m.id === id)?.name).filter(Boolean).join(", ") : ""]
                 .filter(Boolean).join(" · "))));
         })));

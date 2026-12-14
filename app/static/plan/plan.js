@@ -202,14 +202,14 @@
       } }, L.t("delete_plan", { inline: true })),
       h("button", { type: "button", class: confirmed ? "" : "primary", onclick: () => confirmed ? call("/api/plan/status", { id: p.id, confirmed: false }) : confirmWeek() },
         confirmed ? L.t("unconfirm", { inline: true }) : h("span", {}, "✓ ", L.t("confirm_week", { inline: true }))),
-      confirmed ? h("a", { class: "btn primary", href: "/groceries?plan=" + p.id }, "🛒 ", L.t("grocery_list", { inline: true })) : null);
+      confirmed ? h("a", { class: "btn primary", href: "/groceries?show=" + p.id }, "🛒 ", L.t("grocery_list", { inline: true })) : null);
   }
 
   /** Confirm week: the grocery list is made, regular items are offered, then the list opens. */
   async function confirmWeek() {
     if (!(await call("/api/plan/status", { id: D.plan.id, confirmed: true }))) return;
     await moreDialog(D.plan.id);
-    location.href = "/groceries?plan=" + D.plan.id;
+    location.href = "/groceries?show=" + D.plan.id;
   }
 
   function summary() {
