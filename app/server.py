@@ -170,6 +170,7 @@ class App:
         return self.planner.create(body)
 
     def plan_delete(self, _q, body):
+        self.planner.draft(body.get("id"))          # a confirmed week isn't deleted: stop before its list is touched
         self.groceries.week_deleted(body.get("id"))
         return self.planner.delete(body.get("id"))
 

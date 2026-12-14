@@ -22,7 +22,7 @@ gets learned along the way. The full plan is in [PLAN.md](PLAN.md).
   holiday periods, Google Calendar days off, shops, store section order, and the main language for new devices.
   A preview shows the coming four weeks as weekday or weekend days, and why.
 
-- **Weekly menu** (`/plan`) in three steps: **1.** who eats which meals, a day × lunch/dinner matrix filled in
+- **Menu planner** (`/plan`) in three steps: **1.** who eats which meals, a day × lunch/dinner matrix filled in
   from the usual days in settings (tap a name to change it), and guests; **2.** special food we have this week
   (moose, reindeer…: recipes marked *special food* are never suggested on their own), each on a chosen dinner or
   wherever it fits best; **3.** the suggested week around them: the rules first (summer/winter, weekday/weekend food, food that
@@ -32,7 +32,7 @@ gets learned along the way. The full plan is in [PLAN.md](PLAN.md).
   meal on its own and follows its main (same day, same meals, leftovers). Every dish can be changed (⇄ choose another, ⟳ another suggestion,
   a leftover lunch can get its own dish); lock, move, change which meals a dish
   covers, switch a day between weekday and weekend, add breakfasts, baking, drinks and preserving, and confirm the
-  week. Fresh food cooked late in the week goes on an **extra run** list. Gaps and broken rules are shown, not hidden.
+  week. A confirmed week is read-only in the planner: *Undo confirm* brings the editing back. Fresh food cooked late in the week goes on an **extra run** list. Gaps and broken rules are shown, not hidden.
 
 - **Grocery list** (`/groceries`): made from the confirmed week. Each ingredient once, amounts scaled to the week and
   added up (g + kg, tl + rkl + dl…), shown in the unit we buy it in; pieces rounded up. A **main shop** list and an
@@ -41,7 +41,7 @@ gets learned along the way. The full plan is in [PLAN.md](PLAN.md).
   separate "check you have these" list. Ticked items are hidden (*Show ticked* in the list's box shows them, *Hide ticked* hides them again). **Add** has everything
   for adding: the same two-language search with amount and shop (a new item can be saved in the ingredient list),
   regular items and editing them, what we usually buy about now, and everyday things by shop. Both of us can tick items at the same time (the list refreshes every few seconds);
-  swapping a dish after confirming updates the list and keeps the ticks, and a line that grows shows up again.
+  changing a dish (*Undo confirm*, change, confirm again) updates the list and keeps the ticks, and a line that grows shows up again.
   **More than food**: kinds of shop (grocery store, butcher, pharmacy, clothes shop, hardware store; set in
   Settings), each dictionary item bought in one or more of them, and the list grouped by shop with chips to show one
   at a time; a line can move to another shop that sells it. Everyday non-food items (diapers, shampoo, detergents,
@@ -202,7 +202,7 @@ All JSON. Changes are `POST` with `Content-Type: application/json`.
 | `POST /api/plan/suggest` | `{"id"}`: fill the week again; locked and hand-chosen dishes stay |
 | `POST /api/plan/people` | `{"id", "attendance", "guests"}` |
 | `POST /api/plan/day` | `{"plan_id", "date", "type": "weekday" \| "weekend" \| null}` |
-| `POST /api/plan/status` | `{"id", "confirmed": true}` |
+| `POST /api/plan/status` | `{"id", "confirmed": true}`; while a week is confirmed every other change to its plan is refused until `"confirmed": false` |
 | `POST /api/plan/delete` | `{"id"}` |
 | `POST /api/plan/session/save` | add or change a dish: `{"id"?, "plan_id", "recipe_id", "cook_date", "slots": [{"date", "meal"}], "scale"?}` |
 | `POST /api/plan/session/lock`, `…/swap`, `…/delete` | `{"id", "locked"?}` |
@@ -259,7 +259,7 @@ app/
     edit/          recipe editor
     ingredients/   ingredient dictionary
     settings/      settings and the coming days' preview
-    plan/          the weekly menu
+    plan/          the menu planner
     groceries/     the grocery list
     sw.js          the phone's own copy of the pages (quick to open, works offline), installable app;
                    updates itself when any file in static/ changes

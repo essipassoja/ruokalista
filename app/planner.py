@@ -203,6 +203,14 @@ class Planner:
         p["attendance"].setdefault("dinner_away", {})
         return p
 
+    def draft(self, plan_id) -> dict:
+        """The plan, for changing it. A confirmed week stays as it is until the confirmation is undone."""
+        p = self._plan(plan_id)
+        if p["status"] == "confirmed":
+            raise ValueError("Viikko on vahvistettu: peru vahvistus ennen muutoksia / "
+                             "The week is confirmed: undo the confirmation before changing it")
+        return p
+
     def _sessions(self, plan_id: int) -> list[dict]:
         rows = self.db.query("SELECT id, recipe_id, cook_date, locked, scale, holiday, side_of FROM sessions WHERE plan_id=? ORDER BY id",
                              (plan_id,))
@@ -535,7 +543,7 @@ class Planner:
 
     def holiday_dish(self, body: dict) -> dict:
         """Tick a holiday dish on or off: {"plan_id", "holiday", "recipe_id", "on"}."""
-        p = self._plan(body.get("plan_id"))
+        p = self.draft(body.get("plan_id"))
         ctx = self._context(p)
         hol = next((x for x in ctx["holidays"] if x["key"] == body.get("holiday")), None)
         if not hol:
@@ -583,7 +591,7 @@ class Planner:
 
     def add_specials(self, body: dict) -> dict:
         """Special food added to a plan that exists: it takes a dinner, replacing a suggestion there."""
-        p = self._plan(body.get("id"))
+        p = self.draft(body.get("id"))
         self._place_specials(p["id"], body.get("specials") or [])
         self._fill_lunches(p["id"])
         return self.view(p["id"])
@@ -641,13 +649,13 @@ class Planner:
             self._tidy_sides(plan_id, add_for=[sid])
 
     def delete(self, plan_id) -> dict:
-        p = self._plan(plan_id)
+        p = self.draft(plan_id)
         with self.db.tx() as c:
             c.execute("DELETE FROM plans WHERE id=?", (p["id"],))
         return self.view_for(date.fromisoformat(p["start"]))
 
     def set_people(self, body: dict) -> dict:
-        p = self._plan(body.get("id"))
+        p = self.draft(body.get("id"))
         fr = self.frame(date.fromisoformat(p["start"]), p["shop_day"])
         att, guests = self.check_people(fr, self.settings.members(), body.get("attendance"), body.get("guests") or {})
         self._touch(p["id"], attendance=json.dumps(att), guests=json.dumps(guests))
@@ -660,8 +668,10 @@ class Planner:
         return self.view(p["id"])
 
     def set_day(self, body: dict) -> dict:
-        p = self._plan(body.get("plan_id"))
+        p = self.draft(body.get("plan_id"))
         day = _date(body.get("date")).isoformat()
+        if day not in {d["date"] for d in self.frame(date.fromisoformat(p["start"]), p["shop_day"])["days"]}:
+            raise ValueError("Päivä ei ole tällä jaksolla / A day outside this period")
         kind = body.get("type")
         with self.db.tx() as c:
             if kind is None:
@@ -697,7 +707,7 @@ class Planner:
                 side_of = _id(body["side_of"], "side_of")
                 if not self.db.query("SELECT 1 FROM sessions WHERE id=? AND plan_id=? AND side_of IS NULL", (side_of, plan_id)):
                     raise ValueError("Pääruokaa ei löydy / Main dish not found")
-        p = self._plan(plan_id)
+        p = self.draft(plan_id)
         ctx = self._context(p)
         r = ctx["recipes"].get(_id(body.get("recipe_id"), "recipe_id"))
         if not r:
@@ -757,6 +767,7 @@ class Planner:
         rows = self.db.query("SELECT plan_id FROM sessions WHERE id=?", (sid,))
         if not rows:
             raise ValueError("Ateriaa ei löydy / Session not found")
+        self.draft(rows[0]["plan_id"])
         with self.db.tx() as c:
             c.execute("DELETE FROM sessions WHERE id=?", (sid,))
         return self.view(rows[0]["plan_id"])
@@ -766,6 +777,7 @@ class Planner:
         rows = self.db.query("SELECT plan_id FROM sessions WHERE id=?", (sid,))
         if not rows:
             raise ValueError("Ateriaa ei löydy / Session not found")
+        self.draft(rows[0]["plan_id"])
         with self.db.tx() as c:
             c.execute("UPDATE sessions SET locked=? WHERE id=?", (int(bool(body.get("locked"))), sid))
         return self.view(rows[0]["plan_id"])
@@ -777,7 +789,7 @@ class Planner:
         if not rows:
             raise ValueError("Ateriaa ei löydy / Session not found")
         plan_id, old = rows[0]["plan_id"], rows[0]["recipe_id"]
-        ctx = self._context(self._plan(plan_id))
+        ctx = self._context(self.draft(plan_id))
         x = next(s for s in ctx["sessions"] if s["id"] == sid)
         if not x["slots"] or ctx["recipes"][old]["category"] != "food":
             raise ValueError("Vain ruoat voi vaihtaa / Only meals can be swapped")
@@ -814,7 +826,7 @@ class Planner:
     def suggest(self, plan_id) -> dict:
         """Fill the week again: unlocked meals are replaced, locked ones and everything added by hand
         (breakfasts, baking, drinks, preserving) stay."""
-        p = self._plan(plan_id)
+        p = self.draft(plan_id)
         with self.db.tx() as c:
             # a side dish stays with a main that stays (its own side_of cascade takes the others)
             c.execute("DELETE FROM sessions WHERE plan_id=? AND locked=0 AND holiday IS NULL AND recipe_id IN "
@@ -926,7 +938,7 @@ class Planner:
         rows = self.db.query("SELECT plan_id FROM sessions WHERE id=? AND side_of IS NULL", (mid,))
         if not rows:
             raise ValueError("Ateriaa ei löydy / Session not found")
-        ctx = self._context(self._plan(rows[0]["plan_id"]))
+        ctx = self._context(self.draft(rows[0]["plan_id"]))
         main = next(x for x in ctx["sessions"] if x["id"] == mid)
         if not self._add_side(ctx, main):
             raise ValueError("Ei sopivaa lisuketta: lisää reseptejä lisukkeiksi / "

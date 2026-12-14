@@ -16,6 +16,8 @@
   const recipeName = (r, opts) => L.bi(r.name_fi, r.name_en, opts);
   const sessionById = (id) => D.plan.sessions.find((s) => s.id === id);
   const memberName = (id) => (D.members.find((m) => m.id === Number(id)) || {}).name || "?";
+  /** A confirmed week is only looked at: changing it starts with "Undo confirm". */
+  const canEdit = () => D.plan.status !== "confirmed";
   const warnList = (ws) => ws && ws.length
     ? h("ul", { class: "warns" }, ws.map((w) => h("li", { class: w.code === "repeat" ? "soft" : "" }, L.bi(w.fi, w.en, { inline: true }))))
     : null;
@@ -26,7 +28,23 @@
       D = { ...D, ...v };
       render();
       return true;
-    } catch (e) { toast(e.message, true); return false; }
+    } catch (e) {
+      toast(e.message, true);
+      await refreshIfConfirmed();
+      return false;
+    }
+  }
+
+  /** A change was refused: if the week was confirmed on another phone meanwhile, show it as it is now. */
+  async function refreshIfConfirmed() {
+    if (!D.plan || !canEdit()) return;
+    try {
+      const v = await api.get("/api/plan?start=" + D.start);
+      if (v.plan?.status !== "confirmed") return;
+      D = v;
+      document.querySelectorAll("dialog[open]").forEach((d) => d.close());
+      render();
+    } catch { /* the first message already told that it didn't work */ }
   }
 
   async function load(start) {
@@ -181,10 +199,7 @@
   // ---------------- the plan ----------------
   function toolbar() {
     const p = D.plan;
-    const confirmed = p.status === "confirmed";
     return h("div", { class: "toolbar" },
-      h("button", { type: "button", onclick: () => { if (confirm(L.both("suggest_again_q"))) call("/api/plan/suggest", { id: p.id }); } },
-        "⟳ ", L.t("suggest_again", { inline: true })),
       h("button", { type: "button", "aria-pressed": String(editingPeople), onclick: () => {
         editingPeople = !editingPeople;
         people = JSON.parse(JSON.stringify(p.attendance));
@@ -195,14 +210,24 @@
         editingSpecials = !editingSpecials;
         specials = {};
         render();
-      } }, "✦ ", L.t("step_specials", { inline: true })),
+      } }, "✦ ", L.t("step_specials", { inline: true })));
+  }
+
+  /** In the "Every meal is planned" box: suggest again, confirm and delete, or for a confirmed week undo and the grocery list. */
+  function weekButtons() {
+    const p = D.plan;
+    return h("div", { class: "row week-actions" }, canEdit() ? [
+      h("button", { type: "button", onclick: () => { if (confirm(L.both("suggest_again_q"))) call("/api/plan/suggest", { id: p.id }); } },
+        "⟳ ", L.t("suggest_again", { inline: true })),
+      h("button", { type: "button", class: "primary", onclick: confirmWeek }, "✓ ", L.t("confirm_week", { inline: true })),
       h("span", { class: "spacer" }),
       h("button", { type: "button", class: "ghost danger", onclick: async () => {
         if (confirm(L.both("delete_plan_q"))) { await call("/api/plan/delete", { id: p.id }); people = guests = null; }
       } }, L.t("delete_plan", { inline: true })),
-      h("button", { type: "button", class: confirmed ? "" : "primary", onclick: () => confirmed ? call("/api/plan/status", { id: p.id, confirmed: false }) : confirmWeek() },
-        confirmed ? L.t("unconfirm", { inline: true }) : h("span", {}, "✓ ", L.t("confirm_week", { inline: true }))),
-      confirmed ? h("a", { class: "btn primary", href: "/groceries?show=" + p.id }, "🛒 ", L.t("grocery_list", { inline: true })) : null);
+    ] : [
+      h("button", { type: "button", onclick: () => call("/api/plan/status", { id: p.id, confirmed: false }) }, L.t("unconfirm", { inline: true })),
+      h("a", { class: "btn primary", href: "/groceries?show=" + p.id }, "🛒 ", L.t("grocery_list", { inline: true })),
+    ]);
   }
 
   /** Confirm week: the grocery list is made, regular items are offered, then the list opens. */
@@ -237,7 +262,8 @@
       ws.length ? [h("h2", {}, L.t("things_to_check")), warnList(ws)] : h("p", { class: "ok" }, "✓ ", L.t("all_planned", { inline: true })),
       h("div", { class: "badges" },
         p.kids_count ? h("span", { class: "badge kids" }, `${p.kids_count}/${D.kids_limit} `, L.t("not_for_kids_n", { inline: true })) : null,
-        p.piltti ? h("span", { class: "badge" }, "🍼 ", L.t("piltti_jars", { inline: true }), ` × ${p.piltti}`) : null)));
+        p.piltti ? h("span", { class: "badge" }, "🍼 ", L.t("piltti_jars", { inline: true }), ` × ${p.piltti}`) : null),
+      weekButtons()));
     return parts;
   }
 
@@ -246,7 +272,7 @@
     const meals = hol.dishes.filter((d) => ["food", "breakfast"].includes(d.category));
     const extras = hol.dishes.filter((d) => !["food", "breakfast"].includes(d.category));
     const box = (d) => h("label", { class: "check" + (d.fits ? "" : " muted") },
-      h("input", { type: "checkbox", checked: d.sessions.length > 0, disabled: !d.fits && !d.sessions.length,
+      h("input", { type: "checkbox", checked: d.sessions.length > 0, disabled: !canEdit() || (!d.fits && !d.sessions.length),
         onchange: (e) => call("/api/plan/holiday", { plan_id: D.plan.id, holiday: hol.key, recipe_id: d.recipe_id, on: e.target.checked }) }),
       h("span", {}, L.bi(d.fi, d.en, { inline: true }),
         h("small", {}, [L.tt(d.mode === "always" ? "hol_always" : "hol_sometimes"),
@@ -275,7 +301,7 @@
           h("a", { href: `/recipes/${s.recipe_id}` }, recipeName(r, { inline: true })),
           ...sides.flatMap((x) => [" + ", h("a", { href: `/recipes/${x.recipe_id}` }, recipeName(x.recipe, { inline: true }))]),
           h("small", { class: "muted" }, " (", dayLabel(first.date), ")")),
-        h("div", { class: "sbtns" },
+        !canEdit() ? null : h("div", { class: "sbtns" },
           h("button", { type: "button", class: "icon ghost small", title: L.both("change_meal"), onclick: () => cookInstead(s, slot) }, "⇄"),
           h("button", { type: "button", class: "icon ghost small", title: L.both("remove_leftovers"),
             onclick: () => saveSession(s, { slots: s.slots.filter((x) => !(x.date === slot.date && x.meal === slot.meal)) }) }, "✕")));
@@ -296,10 +322,10 @@
         sides.map(sideView),
         s.needs_side ? h("div", { class: "side missing" },
           h("span", { class: "slbl" }, "＋ ", L.t("no_side", { inline: true })),
-          h("span", { class: "sidebtns" },
+          !canEdit() ? null : h("span", { class: "sidebtns" },
             h("button", { type: "button", class: "small", onclick: () => call("/api/plan/session/side", { id: s.id }) }, "⟳ ", L.t("suggest_side", { inline: true })),
             h("button", { type: "button", class: "small ghost", onclick: () => chooseSide(s) }, L.t("choose", { inline: true }), "…"))) : null),
-      h("div", { class: "sbtns" },
+      !canEdit() ? null : h("div", { class: "sbtns" },
         h("button", { type: "button", class: "icon ghost small" + (s.locked ? " on" : ""), title: L.both(s.locked ? "unlock" : "lock"),
           "aria-pressed": String(s.locked), onclick: () => call("/api/plan/session/lock", { id: s.id, locked: !s.locked }) }, s.locked ? "🔒" : "🔓"),
         food ? h("button", { type: "button", class: "icon ghost small", title: L.both("swap"), onclick: () => call("/api/plan/session/swap", { id: s.id }) }, "⟳") : null,
@@ -313,7 +339,7 @@
     return h("div", { class: "side" },
       h("span", { class: "slbl" }, "＋ ", h("a", { href: `/recipes/${x.recipe_id}` }, recipeName(x.recipe, { inline: true })),
         h("span", { class: "badge scale" }, `×${L.num(x.scale)}`)),
-      h("span", { class: "sidebtns" },
+      !canEdit() ? null : h("span", { class: "sidebtns" },
         h("button", { type: "button", class: "icon ghost small", title: L.both("swap_side"), onclick: () => call("/api/plan/session/swap", { id: x.id }) }, "⟳"),
         h("button", { type: "button", class: "icon ghost small", title: L.both("change_side"), onclick: () => changeSession(x) }, "⇄"),
         h("button", { type: "button", class: "icon ghost small", title: L.both("edit_side"), onclick: () => editSession(x) }, "✎"),
@@ -336,8 +362,8 @@
     } else {
       body = h("div", { class: "gap" + (slot.warning ? " bad" : "") },
         h("span", {}, L.t("nothing_planned", { inline: true })),
-        h("button", { type: "button", class: "small", onclick: () => chooseFor(slot) }, L.t("choose", { inline: true })),
-        slot.meal === "lunch" ? leftoverMenu(slot) : null);
+        canEdit() ? h("button", { type: "button", class: "small", onclick: () => chooseFor(slot) }, L.t("choose", { inline: true })) : null,
+        canEdit() && slot.meal === "lunch" ? leftoverMenu(slot) : null);
     }
     return h("div", { class: "slot " + slot.meal + (sess.length ? "" : " empty") },
       h("div", { class: "meal" }, mealName(slot.meal, false), h("small", {}, info.join(" · "))),
@@ -361,26 +387,28 @@
     const slots = D.plan.slots.filter((s) => s.date === d.date);
     const we = d.type === "weekend";
     const today = d.date === D.today;
+    const typeName = L.t(we ? "weekend_day" : "weekday_day", { inline: true });
     return h("section", { class: "panel day" + (we ? " we" : "") + (today ? " today" : "") },
       h("header", { class: "dhead" },
         h("h3", {}, dayLabel(d.date, true)),
-        h("button", { type: "button", class: "daytype small" + (we ? " on" : ""), title: L.both("switch_day"),
+        !canEdit() ? h("span", { class: "badge" }, typeName) : h("button", { type: "button", class: "daytype small" + (we ? " on" : ""), title: L.both("switch_day"),
           onclick: () => call("/api/plan/day", { plan_id: D.plan.id, date: d.date, type: we ? "weekday" : "weekend" }) },
-          L.t(we ? "weekend_day" : "weekday_day", { inline: true })),
+          typeName),
         d.fi && d.source !== "weekend" ? h("small", { class: "why" }, L.bi(d.fi, d.en, { inline: true })) : null,
-        d.source === "manual" ? h("button", { type: "button", class: "small ghost", onclick: () => call("/api/plan/day", { plan_id: D.plan.id, date: d.date, type: null }) },
+        canEdit() && d.source === "manual" ? h("button", { type: "button", class: "small ghost", onclick: () => call("/api/plan/day", { plan_id: D.plan.id, date: d.date, type: null }) },
           "↺ ", L.t("reset_day", { inline: true })) : null,
         h("span", { class: "spacer" }),
-        slots.some((s) => s.meal === "breakfast") ? null
+        !canEdit() || slots.some((s) => s.meal === "breakfast") ? null
           : h("button", { type: "button", class: "small ghost", onclick: () => chooseFor({ date: d.date, meal: "breakfast" }) }, "+ ", L.t("add_breakfast", { inline: true }))),
       slots.map(slotView));
   }
 
   function extrasView() {
     const xs = D.plan.sessions.filter((s) => EXTRAS.includes(s.recipe.category));
+    if (!canEdit() && !xs.length) return null;
     return h("section", { class: "panel extras" },
       h("h2", {}, L.t("also_this_week")),
-      h("p", { class: "hint" }, L.t("also_hint")),
+      canEdit() ? h("p", { class: "hint" }, L.t("also_hint")) : null,
       xs.length ? h("div", { class: "xlist" }, xs.map((s) => h("div", { class: "sess cook" },
         h("div", { class: "sname" },
           h("a", { href: `/recipes/${s.recipe_id}` }, recipeName(s.recipe)),
@@ -389,10 +417,10 @@
             h("span", { class: "badge" }, s.cook_date ? dayLabel(s.cook_date) : L.t("sometime", { inline: true })),
             s.scale !== 1 ? h("span", { class: "badge scale" }, `×${L.num(s.scale)}`) : null),
           warnList(s.warnings)),
-        h("div", { class: "sbtns" },
+        !canEdit() ? null : h("div", { class: "sbtns" },
           h("button", { type: "button", class: "icon ghost small", title: L.both("edit_meal"), onclick: () => editSession(s) }, "✎"),
           h("button", { type: "button", class: "icon ghost small danger", title: L.both("remove_meal"), onclick: () => call("/api/plan/session/delete", { id: s.id }) }, "✕"))))) : null,
-      h("div", { class: "row" }, EXTRAS.map((k) =>
+      !canEdit() ? null : h("div", { class: "row" }, EXTRAS.map((k) =>
         h("button", { type: "button", onclick: () => addExtra(k) }, "+ ", L.t("add_" + k, { inline: true })))));
   }
 
@@ -401,7 +429,8 @@
     drawPeriod();
     const main = $("main");
     if (!D.plan) { main.replaceChildren(...startPanel()); return; }
-    const panels = [toolbar()];
+    if (!canEdit()) editingPeople = editingSpecials = false;
+    const panels = canEdit() ? [toolbar()] : [];
     if (editingPeople) {
       panels.push(peoplePanel(async () => {
         if (await call("/api/plan/people", { id: D.plan.id, attendance: people, guests })) { editingPeople = false; render(); }
@@ -420,7 +449,7 @@
     panels.push(...summary());
     panels.push(h("div", { class: "days" }, D.frame.days.map(dayView)));
     panels.push(extrasView());
-    main.replaceChildren(...panels);
+    main.replaceChildren(...panels.filter(Boolean));
     showOffline(main);
   }
 
