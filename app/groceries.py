@@ -25,6 +25,7 @@ from .store import Store, _id, _number, _text, fold
 LISTS = ("main", "extra")
 EVERY = {"week": 7, "2weeks": 14, "month": 28, "2months": 56, "3months": 91, "ask": None}   # how often: days
 MAX_OWN = 300
+NEXT = "next"          # instead of a plan's id: the next list
 PILTTI = ("Piltti", "Piltti baby food", "baby", "prk")
 
 
@@ -238,22 +239,22 @@ class Groceries:
             out.append(ln)
         return pv, out
 
+    def _own_texts(self) -> list[dict]:
+        """Our own texts used before, for the search."""
+        return [{"fi": r["text_fi"], "en": r["text_en"]} for r in self.db.query(
+            "SELECT text_fi, text_en, max(id) AS last FROM grocery_items WHERE ingredient_id IS NULL "
+            "GROUP BY lower(text_fi), lower(text_en) ORDER BY last DESC LIMIT 100")]
+
     def view(self, plan_id=None, built: tuple[dict, list[dict]] | None = None) -> dict:
         """built: what lines() just gave, changed to match the change just saved (saves making it again)."""
         if plan_id in (None, ""):
             plan_id = self.default_plan()
         confirmed = self.db.query("SELECT id, start, shop_day, status FROM plans WHERE status='confirmed' ORDER BY start")
-        own = self.db.query("SELECT text_fi, text_en, max(id) AS last FROM grocery_items WHERE ingredient_id IS NULL "
-                            "GROUP BY lower(text_fi), lower(text_en) ORDER BY last DESC LIMIT 100")
-        # the week the next list is for: the one after the last confirmed one, or this week if it isn't planned
-        week = saturday_on_or_before(self.settings.today())
-        if confirmed:
-            week = max(week, date.fromisoformat(confirmed[-1]["start"]) + timedelta(days=7))
         base = {"today": self.settings.today().isoformat(), "section_order": self.settings.values()["section_order"],
                 "shops": self.settings.shops(), "members": [{"id": k, "name": v} for k, v in self._members().items()],
-                "own_texts": [{"fi": r["text_fi"], "en": r["text_en"]} for r in own],
+                "own_texts": self._own_texts(),
                 "plans": [{"id": x["id"], "start": x["start"], "end": self._end(x)} for x in confirmed],
-                "next": self.next_items(), "next_week": week.isoformat()}
+                "next": self.next_items(), "next_week": self._next_week()}
         if plan_id is None:
             draft = self.db.query("SELECT start FROM plans WHERE status='draft' ORDER BY start DESC LIMIT 1")
             return {**base, "plan": None, "draft": draft[0]["start"] if draft else None}
@@ -328,9 +329,8 @@ class Groceries:
             self._item(it)                       # all checked before anything is added
         if d.get("regulars") is not None:
             self.set_regulars({"plan": p["id"], "ids": d["regulars"]})
-        for it in items:
-            self._insert(p, it)
-        return self.view(p["id"])
+        again = [self._three_in_a_row(p, self._insert(p, it)) for it in items]
+        return {**self.view(p["id"]), "suggest_regulars": [x for x in again if x]}
 
     def set_shop(self, d: dict) -> dict:
         """A line moved to another of its shops (meat from the butcher this week)."""
@@ -352,14 +352,13 @@ class Groceries:
         """Things we've bought on two or more earlier lists without them being regular items, with how
         often we usually buy them: due when that long has passed since the last time (deodorant every
         two months or so). Not the ones already on this list."""
-        p = self._plan_row(plan_id)
+        p = self._list_row(plan_id)
         ings = self._ingredients()
         rows = self.db.query(
             "SELECT g.ingredient_id, g.text_fi, g.text_en, g.for_ids, g.amount, g.unit, x.start FROM grocery_items g "
             "JOIN plans x ON x.id=g.plan_id WHERE g.source='own' AND x.status='confirmed' AND x.start<? "
             "ORDER BY x.start, g.id", (p["start"],))
-        here = {self._ident(r, ings) for r in self.db.query(
-            "SELECT ingredient_id, text_fi, text_en FROM grocery_items WHERE plan_id=?", (p["id"],))}
+        here = {self._ident(r, ings) for r in self._own_rows(p)}
         regular = {self._ident(r, ings) for r in self.db.query("SELECT ingredient_id, text_fi, text_en FROM regular_items")}
         by: dict[str, dict] = {}
         for r in rows:
@@ -478,6 +477,25 @@ class Groceries:
                         "shop": r["shop_id"] if r["shop_id"] in shops else shops[0]})
         return out
 
+    def _next_week(self) -> str:
+        """The week the next list is for: after the last confirmed one, or this week if it isn't planned."""
+        week = saturday_on_or_before(self.settings.today())
+        last = self.db.query("SELECT max(start) AS start FROM plans WHERE status='confirmed'")[0]["start"]
+        if last:
+            week = max(week, date.fromisoformat(last) + timedelta(days=7))
+        return week.isoformat()
+
+    def _list_row(self, plan_id) -> dict:
+        """The plan, or for "next" the next list as if it were one (id 0, so nothing else belongs to it)."""
+        return {"id": 0, "start": self._next_week()} if plan_id == NEXT else self._plan_row(plan_id)
+
+    def _own_rows(self, p: dict) -> list[dict]:
+        """What we've added by hand to a plan's list, or to the next list."""
+        if p["id"] == 0:
+            return self.db.query("SELECT ingredient_id, text_fi, text_en FROM next_items ORDER BY id")
+        return self.db.query("SELECT ingredient_id, text_fi, text_en FROM grocery_items WHERE plan_id=? AND source='own' "
+                             "ORDER BY id", (p["id"],))
+
     def _next_row(self, d: dict) -> dict:
         rows = self.db.query("SELECT * FROM next_items WHERE id=?", (_id(d.get("id"), "id"),))
         if not rows:
@@ -506,6 +524,17 @@ class Groceries:
                                 (it["ingredient_id"], it["text_fi"], it["text_en"], it["amount"], it["unit"], it["for_ids"],
                                  it["shop_id"], self.settings.today().isoformat())).lastrowid
         return {"next": self.next_items(), "id": rid, "already": bool(old)}
+
+    def next_more(self, d: dict) -> dict:
+        """Several at once, from the Add window."""
+        items = d.get("items")
+        if not isinstance(items, list) or len(items) > 100:
+            raise ValueError("items: lista / a list")
+        for it in items:
+            self._item(it)                       # all checked before anything is added
+        for it in items:
+            self.next_add(it)
+        return {"next": self.next_items()}
 
     def next_remove(self, d: dict) -> dict:
         rid = self._next_row(d)["id"]
@@ -604,31 +633,38 @@ class Groceries:
     def regulars_for(self, plan_id) -> dict:
         """The regular items for "Add regular items?" when a week is confirmed: which are due, and
         which are on this plan's list already."""
-        p = self._plan_row(plan_id)
+        p = self._list_row(plan_id)
         ings = self._ingredients()
-        last = {r["regular_id"]: r["last"] for r in self.db.query(
-            "SELECT g.regular_id, max(x.start) AS last FROM grocery_items g JOIN plans x ON x.id=g.plan_id "
-            "WHERE g.source='regular' AND x.status='confirmed' AND x.id<>? AND x.start<? GROUP BY g.regular_id",
-            (p["id"], p["start"]))}
+        # bought as a regular item, or the same thing added by hand (noticed to be running out)
+        last, last_own = {}, {}
+        for r in self.db.query("SELECT g.*, x.start FROM grocery_items g JOIN plans x ON x.id=g.plan_id "
+                               "WHERE x.status='confirmed' AND x.id<>? AND x.start<? ORDER BY x.start", (p["id"], p["start"])):
+            if r["source"] == "regular":
+                last[r["regular_id"]] = r["start"]
+            else:
+                last_own[self._ident(r, ings)] = r["start"]
         here = {r["regular_id"] for r in self.db.query(
             "SELECT regular_id FROM grocery_items WHERE plan_id=? AND source='regular'", (p["id"],))}
-        own = {self._ident(r, ings) for r in self.db.query(
-            "SELECT ingredient_id, text_fi, text_en FROM grocery_items WHERE plan_id=? AND source='own'", (p["id"],))}
+        own = {self._ident(r, ings) for r in self._own_rows(p)}
         out = self.regulars()["regulars"]
         for r in out:
             r["on_list"] = self._ident(r, ings) in own       # put there by hand, e.g. from the next list
-            r["last"] = last.get(r["id"])
+            r["last"] = max(filter(None, (last.get(r["id"]), last_own.get(self._ident(r, ings)))), default=None)
             r["due"] = is_due(r["every"], r["last"], p["start"])
             r["added"] = r["id"] in here
             g = ings.get(r["ingredient_id"])
             r["shops"] = g["shops"] if g else [self.store.main_shop()]
+            r["per_person"] = bool(g and g["per_person"])
         return {"plan": p["id"], "regulars": out}
 
     def more(self, plan_id) -> dict:
-        """Everything "What else?" offers: regular items, what we usually buy about now, and the family."""
-        own = self.db.query("SELECT text_fi AS fi, text_en AS en FROM grocery_items WHERE plan_id=? AND source='own' "
-                            "ORDER BY id", (_id(plan_id, "plan"),))
+        """Everything the Add window offers ("next": for the next list): regular items, what we usually buy
+        about now, and the family."""
+        p = self._list_row(plan_id)
+        own = [{"fi": r["text_fi"], "en": r["text_en"]} for r in self._own_rows(p)]
+        extra = self.planner.view(p["id"])["frame"]["extra_run"] if p["id"] else None
         return {**self.regulars_for(plan_id), "usual": self.usual(plan_id), "own": own,
+                "extra_run": extra["date"] if extra else None, "own_texts": self._own_texts(),
                 "members": [{"id": k, "name": v} for k, v in self._members().items()], "shops": self.settings.shops()}
 
     def set_regulars(self, d: dict) -> dict:

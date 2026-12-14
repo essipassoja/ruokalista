@@ -290,11 +290,14 @@ on a Sunday.
 - Grouped by store section, in the order sections come in our store (**Prisma Kempele**). There is a default order, then
   we set our own once by dragging while walking through the store.
 - Pantry staples hidden, or shown as a "check you have these" list
-- Add our own items (e.g. toilet paper) with a search box that finds them in **both languages** (see below)
+- Ticked items are hidden unless *Show ticked* is on
+- One **Add** button for everything: our own items (e.g. toilet paper) with a search box that finds them in **both
+  languages** (see below), regular items and editing them, usual and everyday things. Nothing is ticked beforehand there.
 - Both of us can tick items off at the same time; the open list refreshes every few seconds
 - Changes after confirming (swapping a dish) update the list but keep ticks on items still needed
 
-### Next list: collecting things before the week is planned
+### Next week: collecting things before the week is planned
+- The grocery page opens on it when something has been collected.
 - One running list that isn't tied to a week, open any day: toothpaste noticed on Monday goes there at once.
 - Confirming a week moves its items to that week's list, where they are like any item we added. Items put there
   after that week's shopping day stay, so confirming the current week again (after a change) doesn't take them.
@@ -328,8 +331,8 @@ from the grocery store, meat from the butcher, clothes from the clothes shop, me
 - Regular items can be for someone too (diapers every two months for the toddler).
 
 ### What else? (after the menu)
-When a week is confirmed, the app asks **"What else? / Mitä muuta?"** before opening the list (also a button on
-the list):
+When a week is confirmed, the app asks **"What else? / Mitä muuta?"** before opening the list (the
+same window as **Add** on the list, with what's due ticked):
 1. **Regular items**: the due ones ticked.
 2. **Usually bought about now**: learnt from earlier lists. Anything bought on two or more confirmed lists (and not a
    regular item) has its usual interval worked out (the median time between purchases); when that long has

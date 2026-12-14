@@ -153,7 +153,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap:
 /* "What else?" after the menu */
 dialog.moredlg { width: min(680px, 96vw); }
 dialog.moredlg form { max-height: calc(92vh - 40px); overflow: auto; }
-.whatelse { display: grid; gap: 10px; }
+.whatelse { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .whatelse h3 { font-size: 16px; margin: 8px 0 0; }
 .whatelse .hint { margin: 0; }
 .whatelse .pickrow { display: grid; gap: 6px; }
@@ -164,6 +164,10 @@ dialog.moredlg form { max-height: calc(92vh - 40px); overflow: auto; }
 .chosen { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .chosen li { border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px; display: grid; gap: 6px; }
 .chosen .row { flex-wrap: nowrap; }
+.chosen .row.how { flex-wrap: wrap; gap: 6px; }
+.chosen .how .amount { width: 78px; }
+.chosen .how select { width: auto; max-width: 126px; }
+.chosen .how button { text-align: left; padding-left: 4px; }
 .chosen .cname { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: break-word; }
 
 /* the "+ New …" button in a page header: just a round + on phones, so it fits beside the title */

@@ -5,14 +5,12 @@
 .period h2 { font-size: 20px; }
 a.badge { text-decoration: none; color: var(--accent-strong); }
 
-.addbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; margin-bottom: 10px; }
-.addbar .amount, .regs .amount { width: 86px; }
+.regs .amount { width: 86px; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
 .toolbar .spacer { flex: 1; }
 .toolbar button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
 .progress { font-weight: 600; color: var(--text-2); font-size: 14.5px; }
 .note { background: color-mix(in srgb, var(--fresh) 12%, var(--surface)); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; font-size: 14px; }
-.offer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 .glist h2 { font-size: 19px; }
 .glist.extra { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }

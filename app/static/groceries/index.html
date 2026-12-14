@@ -39,20 +39,13 @@
     <button class="icon" id="next" data-t-label="next_period">›</button>
   </nav>
 
-  <div class="addbar" id="addbar" hidden>
-    <div id="search"></div>
-    <input type="text" id="amount" inputmode="decimal" data-t-ph="amount" data-t-label="amount" class="amount">
-    <select id="unit" data-t-label="unit"></select>
-    <select id="list" data-t-label="which_list" hidden></select>
-  </div>
   <div class="toolbar" id="toolbar" hidden>
     <span class="progress" id="progress"></span>
     <span class="spacer"></span>
-    <button type="button" id="hideTicked" aria-pressed="false"><span data-t="hide_ticked" data-inline></span></button>
+    <button type="button" id="showTicked" aria-pressed="false"><span data-t="show_ticked" data-inline></span></button>
     <button type="button" id="arrange" aria-pressed="false">⇅ <span data-t="arrange" data-inline></span></button>
-    <button type="button" id="regularsBtn">↻ <span data-t="regulars" data-inline></span></button>
     <button type="button" id="nextBtn">🗒 <span data-t="next_list" data-inline></span><span id="nextCount"></span></button>
-    <button type="button" id="moreBtn" class="primary">＋ <span data-t="what_else" data-inline></span></button>
+    <button type="button" id="moreBtn" class="primary">＋ <span data-t="add" data-inline></span></button>
   </div>
 
   <main id="main"><p class="muted" data-t="loading"></p></main>
