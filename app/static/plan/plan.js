@@ -6,8 +6,9 @@
   let D = null, V = null, R = {};          // the plan view, vocab, recipes by id
   let people = null, guests = null;        // being edited on the "who eats" panel
   let specials = null;                     // special food chosen: {recipe id: date or ""}
-  let startStep = 1;                       // a new plan: 1 who eats, 2 special food
-  let editingPeople = false, editingSpecials = false;
+  let notCooked = null;                    // last week's dishes not cooked: Set of session ids, moved to this week
+  let startStep = 1;                       // a new plan: 1 who eats, (2 last week), then special food
+  let editingPeople = false, editingSpecials = false, editingLast = false;
 
   // ---------------- small helpers ----------------
   const dd = (iso) => new Date(iso + "T12:00:00");
@@ -55,8 +56,8 @@
       return;
     }
     history.replaceState(null, "", "/plan?start=" + D.start);
-    editingPeople = editingSpecials = false;
-    people = guests = specials = null;
+    editingPeople = editingSpecials = editingLast = false;
+    people = guests = specials = notCooked = null;
     startStep = 1;
     render();
   }
@@ -84,6 +85,7 @@
     const awayOf = (m) => people.dinner_away[m.id] ?? [];
     const eats = (m, day, meal) => meal === "lunch" ? lunchOf(m).includes(day) : !awayOf(m).includes(day);
     const box = h("section", { class: "panel people" });
+    people.out = people.out || [];
 
     function toggle(m, day, meal) {
       const part = meal === "lunch" ? "lunch" : "dinner_away";
@@ -94,6 +96,7 @@
     }
     function cell(d, meal) {
       if (!d.meals.includes(meal)) return h("div", { class: "mcell none" }, "–");
+      if (people.out.includes(`${d.date} ${meal}`)) return h("div", { class: "mcell out" }, "🍽 ", L.t("eating_out", { inline: true }));
       return h("div", { class: "mcell" }, D.members.map((m) => {
         const on = eats(m, d.date, meal);
         return h("button", { type: "button", class: "who" + (on ? " on" : ""), "aria-pressed": String(on),
@@ -114,9 +117,25 @@
       });
       const slotSel = h("select", {}, D.frame.days.flatMap((d) => d.meals.map((m) =>
         h("option", { value: `${d.date} ${m}` }, `${dayLabel(d.date)} · ${L.tt("meal_" + m)}`))));
+      // meals the whole family eats out: nothing cooked or bought for them
+      const outSel = h("select", {}, D.frame.days.flatMap((d) => d.meals.filter((m) => !people.out.includes(`${d.date} ${m}`))
+        .map((m) => h("option", { value: `${d.date} ${m}` }, `${dayLabel(d.date)} · ${L.tt("meal_" + m)}`))));
+      const outBox = h("div", { class: "eat-out" },
+        h("h3", {}, "🍽 ", L.t("eating_out_q", { inline: true })),
+        h("p", { class: "hint" }, L.t("eating_out_hint")),
+        people.out.length ? h("div", { class: "row" }, people.out.map((key) => {
+          const [day, meal] = key.split(" ");
+          return h("span", { class: "chip" }, `${dayLabel(day)} · ${L.tt("meal_" + meal)}`,
+            h("button", { type: "button", class: "icon ghost small", "aria-label": L.both("remove_meal"),
+              onclick: () => { people.out = people.out.filter((x) => x !== key); redraw(); } }, "✕"));
+        })) : null,
+        h("div", { class: "row" }, outSel,
+          h("button", { type: "button", onclick: () => { if (outSel.value) { people.out = [...people.out, outSel.value].sort(); redraw(); } } },
+            "+ ", L.t("add_eating_out", { inline: true }))));
       box.replaceChildren(...[
         h("h2", {}, L.t("who_home")),
         h("p", { class: "hint" }, L.t("who_home_hint")),
+        outBox,
         D.members.length ? null : h("p", { class: "note" }, L.t("no_family"), " ", h("a", { href: "/settings" }, L.t("settings", { inline: true }))),
         D.members.length ? h("div", { class: "matrix" },
           h("div", { class: "mrow mhead" }, h("span", {}), h("span", {}, L.t("meal_lunch")), h("span", {}, L.t("meal_dinner"))),
@@ -174,26 +193,66 @@
   }
   const specialsList = (chosen) => Object.entries(chosen).map(([id, date]) => ({ recipe_id: Number(id), date: date || null }));
 
-  function steps(n) {
-    return h("ol", { class: "steps" }, ["step_people", "step_specials", "step_menu"].map((k, i) =>
-      h("li", { class: i + 1 === n ? "on" : i + 1 < n ? "done" : "" }, h("span", { class: "snum" }, i + 1 < n ? "✓" : String(i + 1)), L.t(k, { inline: true }))));
+  // ---------------- step 2: last week's dishes ----------------
+  /** Last week's dishes, ticked as cooked; unticked ones (in notCooked) move to this week. */
+  function lastWeekPanel(notCooked, buttons) {
+    const box = h("section", { class: "panel last-week" });
+    function redraw() {
+      box.replaceChildren(
+        h("h2", {}, L.t("last_week_q")),
+        h("p", { class: "hint" }, L.t("last_week_hint")),
+        h("div", { class: "splist" }, D.carry_options.map((o) => {
+          const moving = notCooked.has(o.id);
+          return h("div", { class: "sprow" + (moving ? " moving" : "") },
+            h("label", { class: "check" },
+              h("input", { type: "checkbox", checked: !moving, onchange: (e) => {
+                if (e.target.checked) notCooked.delete(o.id); else notCooked.add(o.id);
+                redraw();
+              } }),
+              o.cover ? h("img", { class: "sthumb", src: o.cover, alt: "", loading: "lazy" }) : null,
+              h("span", { class: "spname" }, L.bi(o.fi, o.en),
+                o.sides.length ? h("small", { class: "muted" }, "＋ ", o.sides.map((s) => L.text(s.fi, s.en)).join(", ")) : null,
+                h("small", { class: "muted" }, o.cook_date ? dayLabel(o.cook_date) : "", " · ",
+                  moving ? h("strong", {}, "→ ", L.t("moves_here", { inline: true })) : L.t("cooked_it", { inline: true })))));
+        })),
+        h("div", { class: "row actions" }, buttons));
+    }
+    redraw();
+    return box;
   }
 
-  /** No plan yet: 1. who eats which meals, 2. special food, 3. the menu is made. */
+  /** The steps of starting a week: last week's dishes are asked about only when there are some. */
+  const stages = () => ["people", ...(D.carry_options?.length ? ["last"] : []), "specials"];
+
+  function steps(stage) {
+    const keys = [...stages(), "menu"];
+    const n = keys.indexOf(stage);
+    return h("ol", { class: "steps" }, keys.map((k, i) =>
+      h("li", { class: i === n ? "on" : i < n ? "done" : "" }, h("span", { class: "snum" }, i < n ? "✓" : String(i + 1)), L.t("step_" + k, { inline: true }))));
+  }
+
+  /** No plan yet: who eats (and eating out), last week's uncooked dishes, special food, then the menu is made. */
   function startPanel() {
     people = people || JSON.parse(JSON.stringify(D.defaults));
     guests = guests || {};
     specials = specials || {};
-    const create = (suggest) => call("/api/plan/create", { start: D.start, attendance: people, guests, suggest, specials: specialsList(specials) });
+    notCooked = notCooked || new Set();
+    const create = (suggest) => call("/api/plan/create", { start: D.start, attendance: people, guests, suggest,
+      specials: specialsList(specials), carry: [...notCooked] });
+    const all = stages();
+    const stage = all[Math.min(startStep, all.length) - 1];
     const goto = (n) => { startStep = n; render(); window.scrollTo(0, 0); };
-    if (startStep === 2) {
-      return [steps(2), specialsPanel(specials, [
-        h("button", { type: "button", class: "ghost", onclick: () => goto(1) }, "← ", L.t("back", { inline: true })),
+    const back = h("button", { type: "button", class: "ghost", onclick: () => goto(startStep - 1) }, "← ", L.t("back", { inline: true }));
+    const next = h("button", { type: "button", class: "primary", onclick: () => goto(startStep + 1) }, L.t("next", { inline: true }), " →");
+    if (stage === "specials") {
+      return [steps(stage), specialsPanel(specials, [
+        back,
         h("span", { class: "spacer" }),
         h("button", { type: "button", class: "ghost", onclick: () => create(false) }, L.t("start_empty", { inline: true })),
         h("button", { type: "button", class: "primary", onclick: () => create(true) }, L.t("make_menu", { inline: true }), " →")])];
     }
-    return [steps(1), peoplePanel(() => goto(2), h("span", {}, L.t("next", { inline: true }), " →"))];
+    if (stage === "last") return [steps(stage), lastWeekPanel(notCooked, [back, h("span", { class: "spacer" }), next])];
+    return [steps(stage), peoplePanel(() => goto(2), h("span", {}, L.t("next", { inline: true }), " →"))];
   }
 
   // ---------------- the plan ----------------
@@ -210,7 +269,13 @@
         editingSpecials = !editingSpecials;
         specials = {};
         render();
-      } }, "✦ ", L.t("step_specials", { inline: true })));
+      } }, "✦ ", L.t("step_specials", { inline: true })),
+      // last week's dishes, also after the week was planned (only those not moved yet)
+      D.carry_options?.length ? h("button", { type: "button", "aria-pressed": String(editingLast), onclick: () => {
+        editingLast = !editingLast;
+        notCooked = new Set();
+        render();
+      } }, "↪ ", L.t("step_last", { inline: true })) : null);
   }
 
   /** In the "Every meal is planned" box: suggest again, confirm and delete, or for a confirmed week the grocery list and undo. */
@@ -306,7 +371,7 @@
             onclick: () => saveSession(s, { slots: s.slots.filter((x) => !(x.date === slot.date && x.meal === slot.meal)) }) }, "✕")));
     }
     const food = r.category === "food";
-    return h("div", { class: "sess cook" + (s.locked ? " locked" : "") },
+    return h("div", { class: "sess cook" + (s.locked ? " locked" : "") + (s.moved ? " moved" : "") },
       r.cover ? h("img", { class: "sthumb", src: r.cover, alt: "", loading: "lazy" }) : null,
       h("div", { class: "sname" },
         h("a", { href: `/recipes/${s.recipe_id}` }, recipeName(r)),
@@ -316,6 +381,8 @@
           r.not_for_kids ? h("span", { class: "badge kids" }, L.t("not_for_kids", { inline: true }), s.piltti ? ` · 🍼×${s.piltti}` : "") : null,
           r.favourite ? h("span", { class: "badge fav" }, "★") : null,
           s.holiday ? h("span", { class: "badge hol" }, "✶") : null,
+          s.carried ? h("span", { class: "badge carried", title: L.both("carried_hint") }, "↪ ", L.t("carried_badge", { inline: true })) : null,
+          s.moved ? h("span", { class: "badge moved" }, L.t("moved_badge", { inline: true })) : null,
           s.cook_date && s.cook_date < first.date ? h("span", { class: "badge" }, L.t("made_on", { inline: true }), " ", dayLabel(s.cook_date)) : null),
         warnList(s.warnings),
         sides.map(sideView),
@@ -371,6 +438,8 @@
       // several dishes for one meal: ham, fish and a casserole for Christmas dinner
       if (canEdit() && slot.meal !== "breakfast") body.push(h("button", { type: "button", class: "small ghost adddish",
         onclick: () => chooseFor(slot) }, "＋ ", L.t("add_dish", { inline: true })));
+    } else if (slot.out) {
+      body = h("p", { class: "muted gap out" }, "🍽 ", L.t("eating_out", { inline: true }));
     } else if (slot.from_last_week) {
       body = h("p", { class: "muted gap" }, "↺ ", L.t("from_last_week", { inline: true }));
     } else if (!slot.people && slot.meal !== "breakfast") {
@@ -445,8 +514,19 @@
     drawPeriod();
     const main = $("main");
     if (!D.plan) { main.replaceChildren(...startPanel()); return; }
-    if (!canEdit()) editingPeople = editingSpecials = false;
+    if (!canEdit()) editingPeople = editingSpecials = editingLast = false;
+    if (editingLast && !D.carry_options?.length) editingLast = false;
     const panels = canEdit() ? [toolbar()] : [];
+    if (editingLast) {
+      const close = () => { editingLast = false; notCooked = null; render(); };
+      panels.push(lastWeekPanel(notCooked, [
+        h("span", { class: "spacer" }),
+        h("button", { type: "button", class: "ghost", onclick: close }, L.t("cancel", { inline: true })),
+        h("button", { type: "button", class: "primary", onclick: async () => {
+          if (!notCooked.size) return close();
+          if (await call("/api/plan/carry", { id: D.plan.id, sessions: [...notCooked] })) close();
+        } }, L.t("move_dishes", { inline: true }))]));
+    }
     if (editingPeople) {
       panels.push(peoplePanel(async () => {
         if (await call("/api/plan/people", { id: D.plan.id, attendance: people, guests })) { editingPeople = false; render(); }

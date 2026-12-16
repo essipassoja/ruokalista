@@ -1,6 +1,13 @@
 /* ---------- today ---------- */
 .today-page .wrap { max-width: 760px; }
-.today { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.today { border: 2px solid var(--accent); scroll-margin-top: 12px; }
+/* earlier this week: smaller and quieter, to see what was left uncooked */
+.past { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 10px; margin-bottom: 14px; }
+.past-head { grid-column: 1 / -1; font-size: 15px; color: var(--muted); margin: 0; }
+.past .past-day { margin: 0; display: grid; gap: 4px; align-content: start; opacity: .72; font-size: 14px; }
+.past .past-day h3 { font-size: 15px; margin: 0; }
+.past .meal-row { grid-template-columns: 90px minmax(0, 1fr); padding: 3px 0; }
+.dish.moved > a { text-decoration: line-through; opacity: .7; }
 .today h2 { font-size: 22px; }
 .meals { display: grid; gap: 4px; }
 .meal-row { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); align-items: start; }

@@ -189,6 +189,8 @@ class Groceries:
 
         recipes: dict[int, dict] = {}
         for s in p["sessions"]:
+            if s["carried"]:
+                continue                                  # moved from last week: bought already
             r = recipes.get(s["recipe_id"]) or recipes.setdefault(s["recipe_id"], self.store.recipe(s["recipe_id"]))
             name = {"fi": r["name_fi"], "en": r["name_en"]}
             for it in r["items"]:

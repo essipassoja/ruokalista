@@ -277,6 +277,12 @@ MIGRATIONS = [
         sent       INTEGER NOT NULL DEFAULT 0         -- ran out and handled (closing it deletes the row)
     );
     """,
+    # 14: a dish we didn't cook last week moves to this week: carried_from is last week's session. The
+    #     ingredients were bought already, so it's left off the grocery list, and the old one counts as not cooked.
+    """
+    ALTER TABLE sessions ADD COLUMN carried_from INTEGER REFERENCES sessions(id) ON DELETE SET NULL;
+    CREATE INDEX sessions_carried ON sessions(carried_from);
+    """,
 ]
 
 

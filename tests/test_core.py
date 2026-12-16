@@ -747,6 +747,98 @@ class TwoDayTest(PlannerTest):
         self.assertEqual(v["plan"]["warnings"], [])
 
 
+class LastWeekTest(PlannerTest):
+    """Eating out, last week's dishes we didn't cook (moved to this week, not bought again), the Today page's week."""
+    test_frame = test_attendance_defaults = test_suggest_follows_the_rules = None
+    test_scale_kids_and_warnings = test_extra_run_and_swap_and_lock = test_people_and_day_type = test_history = None
+    test_confirmed_week_is_locked = None
+    PREV = PlannerTest.START - timedelta(days=7)
+
+    def slot(self, plan, day, meal):
+        return next(s for s in plan["slots"] if (s["date"], s["meal"]) == (day, meal))
+
+    def test_eating_out(self):
+        self.many()
+        fr = self.planner.frame(self.START, "sat")
+        att = {**self.planner.default_attendance(fr, self.settings.members()), "out": ["2027-01-19 dinner", "2027-01-20 lunch"]}
+        plan = self.planner.create({"start": self.START.isoformat(), "attendance": att,
+                                    "guests": {"2027-01-19 dinner": {"adults": 2, "kids": 0}}})["plan"]
+        for day, meal in (("2027-01-19", "dinner"), ("2027-01-20", "lunch")):
+            sl = self.slot(plan, day, meal)
+            self.assertEqual((sl["out"], sl["sessions"], sl["people"]), (True, [], 0))   # guests eat out with us
+        self.assertEqual(plan["warnings"], [])
+        # changed later: a suggested dinner on a meal now eaten out goes
+        cooked = next(x for x in plan["sessions"] if x["slots"] and x["slots"][0]["meal"] == "dinner" and not x["locked"]
+                      and not x["side_of"] and x["slots"][0]["date"] != "2027-01-16")
+        day = cooked["slots"][0]["date"]
+        v = self.planner.set_people({"id": plan["id"], "attendance": {**att, "out": att["out"] + [f"{day} dinner"]}, "guests": {}})
+        self.assertNotIn(cooked["id"], {x["id"] for x in v["plan"]["sessions"]})
+        self.assertTrue(self.slot(v["plan"], day, "dinner")["out"])
+        with self.assertRaises(ValueError):
+            self.planner.set_people({"id": plan["id"], "attendance": {**att, "out": ["2027-03-01 dinner"]}, "guests": {}})
+
+    def last_week(self):
+        """Last week planned and confirmed: a stew with a side, and fish."""
+        bean = self.store.save_ingredient({"name_fi": "Testipapu", "name_en": "Test bean"})["id"]
+        stew = self.store.save_recipe({"name_fi": "Papupata", "name_en": "Bean stew", "category": "food", "portions": 4,
+                                       "keeps_days": 2, "reheats": True, "dish": "needs_side",
+                                       "items": [{"ingredient_id": bean, "amount": 1, "unit": "kg"}]})["id"]
+        rice = self.recipe("Riisi", dish="side")
+        fish = self.recipe("Lohi", perishable=True)
+        pid = self.planner.create({"start": self.PREV.isoformat(), "suggest": False})["plan"]["id"]
+        self.planner.save_session({"plan_id": pid, "recipe_id": stew, "slots": [{"date": "2027-01-14", "meal": "dinner"}]})
+        v = self.planner.save_session({"plan_id": pid, "recipe_id": fish, "slots": [{"date": "2027-01-15", "meal": "dinner"}]})
+        main = next(x["id"] for x in v["plan"]["sessions"] if x["recipe_id"] == stew)
+        if not any(x["side_of"] == main for x in v["plan"]["sessions"]):
+            self.planner.save_session({"plan_id": pid, "recipe_id": rice, "side_of": main, "slots": []})
+        self.planner.set_status({"id": pid, "confirmed": True})
+        return pid, stew, fish
+
+    def test_not_cooked_moves_to_this_week(self):
+        self.many()
+        pid, stew, fish = self.last_week()
+        opts = self.planner.view_for(self.START)["carry_options"]
+        self.assertEqual([o["recipe_id"] for o in opts], [stew, fish])           # mains only, in cooking order
+        self.assertEqual(len(opts[0]["sides"]), 1)
+        old = opts[0]["id"]
+        v = self.planner.create({"start": self.START.isoformat(), "carry": [old]})
+        plan = v["plan"]
+        x = next(s for s in plan["sessions"] if s["recipe_id"] == stew)
+        self.assertTrue(x["carried"] and x["locked"])
+        self.assertEqual(x["slots"][0], {"date": "2027-01-16", "meal": "dinner"})   # the first free dinner
+        side = [s for s in plan["sessions"] if s["side_of"] == x["id"]]
+        self.assertEqual(len(side), 1)
+        self.assertTrue(side[0]["carried"])                                      # its side came along, bought too
+        self.assertEqual(plan["warnings"], [])
+        self.assertEqual([o["recipe_id"] for o in v["carry_options"]], [fish])   # asked about only once
+        # last week shows it as not cooked; the stew is not on this week's grocery list
+        prev = self.planner.view(pid)["plan"]
+        self.assertTrue(next(s for s in prev["sessions"] if s["id"] == old)["moved"])
+        from app.groceries import Groceries
+        g = Groceries(self.store.db, self.store, self.settings, self.planner)
+        self.planner.set_status({"id": plan["id"], "confirmed": True})
+        lines = g.view(plan["id"])["lines"]
+        self.assertFalse(any(ln["en"] == "Test bean" for ln in lines))
+        self.planner.set_status({"id": plan["id"], "confirmed": False})
+        # the fish later, from the planner's button: perishable, bought a week ago
+        v = self.planner.carry({"id": plan["id"], "sessions": [opts[1]["id"]]})
+        f = next(s for s in v["plan"]["sessions"] if s["recipe_id"] == fish)
+        self.assertIn("bought_earlier", {w["code"] for w in f["warnings"]})
+        self.assertEqual(v["carry_options"], [])
+        with self.assertRaises(ValueError):                                      # not twice
+            self.planner.carry({"id": plan["id"], "sessions": [opts[1]["id"]]})
+        self.assertEqual(v["plan"]["warnings"], [])
+
+    def test_today_page_shows_the_week_so_far(self):
+        server = App(Config(db_path=Path("unused/x.db")), self.store, self.settings, self.planner)
+        d = server.today({"from": ["2027-01-20"], "week": ["1"]})
+        self.assertEqual((d["days"][0]["date"], len(d["days"])), ("2027-01-16", 11))   # Sat..Wed, then 7 days on
+        d = server.today({"from": ["2027-01-16"], "week": ["1"]})
+        self.assertEqual((d["days"][0]["date"], len(d["days"])), ("2027-01-16", 7))
+        d = server.today({"from": ["2027-01-20"]})                              # sahkovahti: as before
+        self.assertEqual(d["days"][0]["date"], "2027-01-20")
+
+
 class HolidayFoodTest(PlannerTest):
     """Christmas 2026: 24.–26.12. is Thursday to Saturday, in the period that starts on Saturday 19.12."""
     XMAS = date(2026, 12, 19)
