@@ -1,7 +1,7 @@
 # Ruokalista — recipes, weekly menu and grocery list
 
 A small home web app for our family's recipes, in **Finnish and English side by side**, so the Finnish
-gets learned along the way. The full plan is in [PLAN.md](PLAN.md).
+gets learned along the way. The design and the rules behind it are in [PLAN.md](PLAN.md).
 
 **What works now (version 1):**
 
@@ -103,8 +103,8 @@ gets learned along the way. The full plan is in [PLAN.md](PLAN.md).
   instructions include our ingredient list, so copy them again when many ingredients have been added. The app itself
   sends nothing to Claude, and needs no API key.
 
-Everything in [PLAN.md](PLAN.md) § 12 is built. Showing today's menu on sahkovahti's front page needs a small change
-in sahkovahti, reading `/api/today`. See [PLAN.md](PLAN.md) § 12.
+What isn't built yet is listed in [PLAN.md](PLAN.md) § 11, e.g. showing today's menu on sahkovahti's front page,
+which needs a small change in sahkovahti reading `/api/today`.
 
 It runs with **only Python 3.11+, no packages to install** (on **Windows** also run `pip install tzdata`).
 

@@ -1,9 +1,11 @@
-# Ruokalista — plan
+# Ruokalista — design: how the app should behave, and why
 
 A bilingual (Finnish / English) recipe book, weekly menu planner and grocery list for our family.
 Both languages are shown side by side everywhere, so the Finnish gets learned along the way.
 
-Status: agreed 2026-12-05; steps 1–7 of § 12 built. Only sahkovahti's side of "today's menu" is left.
+This is the agreed design (2026-12-05) and the rules behind it. Everything here is built unless § 11 says otherwise.
+What the app does today, how to run it and the API are in [README.md](README.md); table and column details are in
+`app/db.py`. When this file and the code disagree, the code wins: fix this file.
 
 ---
 
@@ -181,7 +183,6 @@ A new week is planned in three steps, shown as **1 Who eats · 2 Special food ·
   week is one tap on **Next**. Weekend days and holidays count everyone in.
 - Tap a name to change that meal this week (office days, a hobby evening, a night away).
 - **Guests** on the same screen, folded, so the amounts are right from the start.
-- Later, if Google Calendar is set up: events with a chosen word (e.g. *toimisto*, *office*) untick that day by themselves.
 - The answers are saved with the plan and can be changed later from **Who eats** in the planner. Changing them
   updates which lunches need leftovers, the amounts and the grocery list.
 
@@ -263,13 +264,15 @@ Holidays the app knows (dates worked out each year, all changeable in settings):
 | Holiday | Days |
 |---|---|
 | Joulu / Christmas | 24.–26.12. |
-| Uusivuosi / New Year | 1.1. |
+| Uusivuosi / New Year | 31.12.–1.1. (so the eve's dinner belongs to it) |
+| Laskiainen / Shrove Tuesday | Easter − 47 days |
 | Pääsiäinen / Easter | Good Friday – Easter Monday |
-| Vappu / May Day | 1.5. |
+| Vappu / May Day | 30.4.–1.5. (so the eve's sima belongs to it) |
 | Juhannus / Midsummer | Midsummer Eve – Midsummer Day |
 | Itsenäisyyspäivä / Independence Day | 6.12. |
 
-You can add your own holidays with a date or date range (e.g. birthdays, name days, *Laskiainen* / Shrove Tuesday).
+Built-in holidays can be switched off and their holiday meals changed; their dates are always worked out.
+You can add your own holidays with a date or date range (e.g. birthdays, name days).
 
 When a planning period contains a holiday:
 - **Holiday meals** are the main meals of the holiday (e.g. Christmas Eve breakfast and dinner); which meals count is
@@ -277,9 +280,11 @@ When a planning period contains a holiday:
   A holiday meal can hold **several dishes** (ham, casseroles, rosolli…): all of that holiday's **always** recipes are
   added, and **sometimes** recipes are offered as tick boxes.
 - Holiday recipes skip the summer/winter and weekday/weekend rules.
-- Leftovers work as usual: the casseroles cover the next days' lunches and dinners.
+- Holiday food goes to the first holiday lunch or dinner and covers the later holiday meals while it keeps, then
+  the next days' lunches and dinners as usual.
 - A dish can be **cooked before** the day it is eaten (casseroles two days early, ham overnight). The cooking day and the
-  shopping window follow the cooking day.
+  shopping window follow the cooking day. When fresh food cooked ahead doesn't fit the shopping windows, the extra
+  run moves to a day that fits them all.
 - Holiday **baking and drinks** (joulutortut, munkit, mämmi, glögi, sima…) are offered as "Add holiday baking and
   drinks?" with tick boxes, never added on their own.
 - Recipes can have an **order or buy ahead** note (e.g. "order the ham 2 weeks before"). The app shows it in the planner
@@ -315,7 +320,10 @@ on a Sunday.
 
 ## 7. Grocery list
 
-- Made from the confirmed plan: scaled amounts added up per ingredient, converted to the unit we buy in
+- Made from the confirmed plan: scaled amounts added up per ingredient, converted to the unit we buy in; pieces
+  rounded up, and shown as packages ("2 × 400 g") when the ingredient has a package size
+- Lines from recipes are worked out from the plan each time, not stored, so they follow changes by themselves; only
+  own and regular items and the ticks are stored
 - Two lists: **Main shop** and **Extra run** (with its day), when there is one
 - Grouped by store section, in the order sections come in our store (**Prisma Kempele**). There is a default order, then
   we set our own once by dragging while walking through the store.
@@ -406,17 +414,18 @@ Things we buy that don't come from recipes: breakfast foods, milk, bread, coffee
 - Holiday periods, which public holidays count, Google Calendar addresses + the words that mark a day off
 - "Don't repeat within N weeks"
 - Store section order
-- Regular items and how often each is bought
+- A link to regular items (they are edited on the grocery list page, see 7)
 - Holidays: dates, which meals are holiday meals, own holidays
 - Default main language for new devices
 
 ## 9. Getting our recipes in
 
-- Our first 53 recipes came in a **one-time bulk import** while the app was being built. Its code has been removed; a copy
-  of the recipes now moves from one Ruokalista to another with **Settings → Backup and sharing** (`app/export.py`).
+- Recipes move from one Ruokalista to another with **Settings → Backup and sharing** (`app/export.py`). (Our
+  first 53 came in a one-time bulk import whose code has been removed.)
 - **New recipes in the app**: a form with Finnish and English side by side, or **import from a web address**, which reads
   the recipe data (schema.org/Recipe) that most recipe sites include (Valio, K-Ruoka, Kotikokki, Yhteishyvä…).
-  The second language is then filled in by hand.
+  The second language is then filled in by hand. Sites without recipe data can't be imported, and the Pi never
+  fetches addresses in the home network.
 - **Paste from Claude**: Claude on the phone turns a screenshot, photo or idea into a set format, which is pasted into the
   new recipe form. Chosen over connecting Claude to the app directly, which would need a public address for the Pi.
 - No way of importing brings pictures: recipes get photos only when we take our own.
@@ -434,45 +443,11 @@ Things we buy that don't come from recipes: breakfast foods, milk, bread, coffee
 | `/ingredients` | Ingredient dictionary |
 | `/settings` | Section 8 |
 
-The JSON API mirrors these, like sahkovahti (`/api/recipes`, `/api/plan`, `/api/groceries`, `/api/settings`…), so
-sahkovahti's front page could later show today's menu.
+The JSON API mirrors these, like sahkovahti; it is listed in [README.md](README.md#api). `/api/today` is open to
+other apps' pages on the home network, so sahkovahti's front page can show today's menu.
 
-## 11. Database (SQLite)
+## 11. Not built yet
 
-`ingredients`, `recipes`, `recipe_ingredients`, `recipe_steps`, `tags`, `recipe_tags`, `members`,
-`holiday_periods`, `holidays` (built-in and our own: name FI + EN, dates, holiday meals), `recipe_holidays`
-(recipe, holiday, always/sometimes), `day_overrides`, `plans` (period, status suggested/confirmed), `sessions`
-(plan, recipe, cook date, locked, scale), `session_slots` (session, date, breakfast/lunch/dinner; several sessions can share a
-slot, e.g. a holiday meal), `slot_guests` (date, meal, adults, kids), `plan_attendance` (plan, member, date, meal, home yes/no: the
-answers to "who is home this week"), `regular_items` (ingredient or own text, amount,
-unit, how often), `grocery_weeks` (weeks added before they have a plan), `next_items` (what's collected for them), `grocery_items` (plan, ingredient or own text, amount, unit, list main/extra, from recipe/regular/own,
-ticked), `photos` (recipe, file name, date taken, cover yes/no), `meta` (settings as JSON, like sahkovahti).
-What we've cooked before comes from confirmed plans.
-
-## 12. Build order
-
-1. **Basics**: project layout as in sahkovahti, database, ingredient dictionary, recipes (add, edit, browse),
-   cooking view, both languages. Running on the Pi with `tailscale serve`.
-2. **Bulk import** of our screenshots and links. *Done: 53 recipes; the import code has since been removed.*
-3. **Settings and calendar**: members, lunch days, holidays and periods, Google Calendar, summer/winter mode.
-   *Done together with step 1; regular items and holiday food settings come with their own steps.*
-4. **Planner**: sessions, leftovers and lunches, rules, suggesting, editing, baking, guests, confirming. *Done; holiday food comes in step 6, the grocery list from a confirmed week in step 5.*
-5. **Grocery list**: main and extra run, store order, shared ticking, regular items. *Done. Lines from recipes are
-   worked out from the plan each time instead of being stored, so they follow changes by themselves; only own and
-   regular items and the ticks are stored (`grocery_items`, `grocery_ticks`). Regular items are edited on the grocery
-   list page (Settings links there). Pieces are rounded up to whole ones; package sizes come in step 7.*
-6. **Holiday food**: holiday labels, holiday meals with several dishes, cooking ahead, holiday baking, order-ahead reminders.
-   *Done. New Year is 31.12.–1.1. and May Day 30.4.–1.5., so the eve's dinner and sima can belong to them; Laskiainen
-   is built in (its date moves with Easter). Built-in holidays can be switched off and their holiday meals changed;
-   their dates are always worked out. Food goes to the first holiday lunch or dinner and covers the later holiday
-   meals while it keeps. When fresh food cooked ahead doesn't fit the shopping windows, the extra run moves to a day
-   that fits them all.*
-7. **Extras**: today's menu on sahkovahti, history and favourites, own photos, rounding to package sizes, import from web address.
-   *Done here: the Today page (`/`) and `/api/today`, open to other apps' pages on the home network; showing it on
-   sahkovahti's front page is a change in sahkovahti. History comes from confirmed weeks. A package size is one number
-   per ingredient, in the unit it's bought in. The web import reads JSON-LD; sites without recipe data can't be
-   imported, and it never fetches addresses in the home network.*
-
-Tests with `python3 -m unittest discover -s tests`, like sahkovahti: public holiday dates, day types, portion
-scaling and unit conversion, adding up grocery items, and the planner's rules (perishable window, lunch coverage,
-not-for-kids limit, holiday recipes only on their holiday), and which regular items are due.
+- **Today's menu on sahkovahti's front page**: a change in sahkovahti, reading `/api/today`.
+- **Calendar words for who eats**: if Google Calendar is set up, events with a chosen word (e.g. *toimisto*,
+  *office*) would untick that person's meal in step 1 of planning (see 6).
