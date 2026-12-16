@@ -19,6 +19,7 @@ from app.planner import Planner  # noqa: E402
 from app.server import App, make_server, page_for  # noqa: E402
 from app.settings import Settings  # noqa: E402
 from app.store import Store, fold  # noqa: E402
+from app.timers import Timers  # noqa: E402
 from app import vocab  # noqa: E402
 
 
@@ -1285,6 +1286,75 @@ class ShopTest(GroceryTest):
         pid = self.planner.create({"start": self.START.isoformat(), "suggest": False})["plan"]["id"]
         v = self.g.set_regulars({"plan": pid, "ids": [r["id"]]})
         self.assertEqual(self.line(v, "Diapers")["for"], ["Taapero"])
+
+
+class TimerTest(unittest.TestCase):
+    def setUp(self):
+        self.store = new_store()
+        self.settings = Settings(self.store.db, Config().tz)
+        self.sent = []
+        self.t = Timers(self.store.db, self.settings, sender=lambda *a, **k: self.sent.append((a, k)))
+
+    def set_topic(self, topic, server="https://ntfy.sh"):
+        self.settings.save({"settings": {**self.settings.values(), "ntfy_topic": topic, "ntfy_server": server}})
+
+    def test_start_list_dismiss(self):
+        v = self.t.start({"seconds": 1200, "name_fi": "Vaihe 3 · 20 min", "name_en": "Step 3 · 20 min",
+                          "recipe_id": 999, "click": "javascript:alert(1)"}, now=1000)
+        [x] = v["timers"]
+        self.assertEqual((x["end_at"], x["total"], x["recipe_id"], x["sent"]), (2200, 1200, None, False))
+        self.assertEqual(v["now"], 1000)
+        self.assertEqual(self.store.db.query("SELECT click FROM timers")[0]["click"], "")
+        self.assertEqual(self.t.dismiss({"id": x["id"]})["timers"], [])
+        for bad in ({"seconds": 0}, {"seconds": 25 * 3600}, {"seconds": "x"}, {}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.t.start(bad)
+
+    def test_rings_once_through_ntfy(self):
+        self.set_topic("ruokalista-test")
+        self.t.start({"seconds": 60, "name_fi": "Pasta · 1 min", "name_en": "Pasta · 1 min",
+                      "click": "http://pi:8081/recipes/1"}, now=1000)
+        self.assertEqual(self.t.check(now=1059), [])
+        self.assertEqual(len(self.t.check(now=1061)), 1)
+        self.assertEqual(self.t.check(now=1065), [])          # not again
+        [(args, kw)] = self.sent
+        self.assertEqual(args[:2], ("https://ntfy.sh", "ruokalista-test"))
+        self.assertEqual(args[3], "Pasta · 1 min")            # the same name twice is shown once
+        self.assertEqual((kw["priority"], kw["click"]), (5, "http://pi:8081/recipes/1"))
+        self.assertTrue(self.t.list(now=1065)["timers"][0]["sent"])
+        self.assertEqual(self.t.list(now=1060 + 13 * 3600)["timers"], [])   # forgotten ones go away
+
+    def test_no_topic_or_too_old(self):
+        self.t.start({"seconds": 60}, now=1000)
+        self.assertEqual(len(self.t.check(now=1100)), 1)       # handled, nothing to send to
+        self.set_topic("abc")
+        self.t.start({"seconds": 60}, now=2000)
+        self.t.check(now=2060 + 3600)                         # the server was off when it ran out
+        self.assertEqual(self.sent, [])
+
+    def test_failed_send_is_not_repeated(self):
+        self.set_topic("abc")
+
+        def boom(*a, **k):
+            raise OSError("no network")
+        self.t.sender = boom
+        self.t.start({"seconds": 1}, now=1000)
+        self.assertEqual(len(self.t.check(now=1002)), 1)
+        self.assertIn("no network", self.t.last_error)
+        self.assertEqual(self.t.check(now=1004), [])
+
+    def test_settings_check_topic_and_server(self):
+        s = self.settings.values()
+        self.assertEqual((s["ntfy_server"], s["ntfy_topic"]), ("https://ntfy.sh", ""))
+        self.set_topic("my_topic-1", "https://ntfy.example.org/")
+        self.assertEqual(self.settings.values()["ntfy_server"], "https://ntfy.example.org")
+        for topic, server in (("has space", "https://ntfy.sh"), ("ä", "https://ntfy.sh"), ("ok", "ftp://x")):
+            with self.subTest(topic=topic, server=server), self.assertRaises(ValueError):
+                self.set_topic(topic, server)
+        with self.assertRaises(ValueError):
+            self.t.test({"ntfy_topic": ""})
+        self.assertEqual(self.t.test({"ntfy_topic": "abc", "ntfy_server": ""}), {"ok": True})
+        self.assertEqual(self.sent[-1][0][:2], ("https://ntfy.sh", "abc"))
 
 
 class ServerTest(unittest.TestCase):

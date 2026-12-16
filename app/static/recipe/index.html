@@ -92,11 +92,11 @@
     <span id="cookStepNo" class="cook-no"></span>
     <div class="row">
       <button type="button" class="photo-btn icon" data-t-label="take_photo">📷</button>
-      <button type="button" id="cookIngBtn" aria-expanded="false"><span data-t="ingredients" data-inline></span></button>
+      <button type="button" id="cookIngBtn" aria-controls="cookItems" aria-expanded="true"><span data-t="ingredients" data-inline></span></button>
       <button type="button" id="cookStop">✕ <span data-t="stop_cooking" data-inline></span></button>
     </div>
   </div>
-  <ul class="items cook-items" id="cookItems" hidden></ul>
+  <ul class="items cook-items" id="cookItems"></ul>
   <div class="cook-step" id="cookStep" aria-live="polite"></div>
   <div class="cook-timers" id="cookTimers"></div>
   <div class="cook-nav">

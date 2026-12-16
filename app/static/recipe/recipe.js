@@ -3,7 +3,7 @@
 // on while the page is open, where the browser allows it (needs https, e.g. tailscale serve).
 (function () {
   const id = Number(location.pathname.split("/")[2]);
-  const TICKS = `ruokalista.ticks.${id}`, PORTIONS = `ruokalista.portions.${id}`;
+  const TICKS = `ruokalista.ticks.${id}`, PORTIONS = `ruokalista.portions.${id}`, COOK_ITEMS = "ruokalista.cookItems";
   let V, R, portions, HOL = [];
   let ticks = JSON.parse(sessionStorage.getItem(TICKS) || '{"items":[],"steps":[]}');
   let cookAt = 0;
@@ -40,8 +40,16 @@
     return found.length ? found : find(L.main === "fi" ? step.text_en : step.text_fi);
   }
 
-  const running = [];   // {name: [fi, en], end, total, done, el}
-  let audio = null, tick = null;
+  // The timers live on the server: they go on when the page is closed, every device sees them, and
+  // ntfy rings the phones when one runs out. This page beeps too, for those that run out while it's open.
+  const POLL_MS = 15000;
+  let running = [];                 // from the server: {id, name_fi, name_en, total, end_at, sent}
+  let skew = 0;                     // server clock − this device's clock, ms
+  const alarms = new Map();         // id → interval of a timer ringing here
+  const quiet = new Set();          // ran out before this page saw it: shown, not rung
+  let seen = new Set();
+  let audio = null, tick = null, poll = null;
+  const leftOf = (t) => (t.end_at * 1000 - (Date.now() + skew)) / 1000;
   const clock = (s) => { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60);
     return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}` : `${m}:${String(s % 60).padStart(2, "0")}`; };
 
@@ -59,25 +67,53 @@
     navigator.vibrate?.([300, 150, 300, 150, 300]);
   }
 
-  function startTimer(sec, name) {
-    try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch { /* ignore */ }
-    running.push({ name, end: Date.now() + sec * 1000, total: sec, done: false });
-    if (!tick) tick = setInterval(drawTimers, 500);
+  function takeTimers(d) {
+    skew = d.now * 1000 - Date.now();
+    running = d.timers;
+    const ids = new Set(running.map((t) => t.id));
+    for (const t of running) if (!seen.has(t.id) && leftOf(t) <= 0) quiet.add(t.id);
+    seen = ids;
+    for (const [tid, a] of alarms) if (!ids.has(tid)) { clearInterval(a); alarms.delete(tid); }   // closed elsewhere
+    if (running.length && !tick) tick = setInterval(drawTimers, 500);
     drawTimers();
+  }
+
+  async function loadTimers() {
+    try { takeTimers(await api.get("/api/timers")); } catch { /* offline: keep what we have */ }
+  }
+
+  async function startTimer(sec, name) {
+    try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch { /* ignore */ }
+    const recipe = R ? [R.name_fi || R.name_en, R.name_en || R.name_fi] : ["", ""];
+    try {
+      takeTimers(await api.post("/api/timers/start", { seconds: sec, recipe_id: id,
+        name_fi: `${recipe[0]} · ${name[0]}`, name_en: `${recipe[1]} · ${name[1]}`,
+        click: `${location.origin}/recipes/${id}` }));
+    } catch (e) { toast(e.message, true); }
+  }
+
+  async function closeTimer(t) {
+    clearInterval(alarms.get(t.id)); alarms.delete(t.id);
+    running = running.filter((x) => x.id !== t.id);
+    drawTimers();
+    try { takeTimers(await api.post("/api/timers/dismiss", { id: t.id })); } catch (e) { toast(e.message, true); }
   }
 
   function drawTimers() {
     const box = $("timers");
     for (const t of running) {
-      const left = (t.end - Date.now()) / 1000;
-      if (left <= 0 && !t.done) { t.done = true; beep(); toast(L.both("timer_done")); }
-      if (t.done && !t.alarm) t.alarm = setInterval(beep, 4000);   // keeps ringing until dismissed
+      if (leftOf(t) > 0 || quiet.has(t.id) || alarms.has(t.id)) continue;
+      beep(); toast(L.both("timer_done"));
+      alarms.set(t.id, setInterval(beep, 4000));   // keeps ringing until closed
     }
-    box.replaceChildren(...running.map((t, i) => h("div", { class: "timer" + (t.done ? " done" : "") },
-      h("span", { class: "tname" }, L.bi(t.name[0], t.name[1], { inline: true })),
-      h("b", { class: "tleft" }, t.done ? L.t("timer_done", { inline: true }) : clock((t.end - Date.now()) / 1000)),
-      h("button", { type: "button", class: "small icon", "aria-label": L.both("close"),
-        onclick: () => { clearInterval(t.alarm); running.splice(i, 1); drawTimers(); } }, "✕"))));
+    box.replaceChildren(...running.map((t) => {
+      const left = leftOf(t), done = left <= 0;
+      return h("div", { class: "timer" + (done ? " done" : "") + (done && quiet.has(t.id) ? " old" : "") },
+        h(t.recipe_id && t.recipe_id !== id ? "a" : "span", { class: "tname", href: t.recipe_id && t.recipe_id !== id ? `/recipes/${t.recipe_id}` : null },
+          L.bi(t.name_fi, t.name_en, { inline: true })),
+        h("b", { class: "tleft" }, done ? L.t("timer_done", { inline: true }) : clock(left)),
+        h("button", { type: "button", class: "small icon", "aria-label": L.both("close"), onclick: () => closeTimer(t) }, "✕"));
+    }));
     if (!running.length) { clearInterval(tick); tick = null; }
   }
 
@@ -329,10 +365,16 @@
     $("cookStop").onclick = () => openCook(false);
     $("prevBtn").onclick = () => go(-1);
     $("nextBtn").onclick = () => go(1);
+    // the ingredients are open while cooking, unless closed on this device
+    const showCookItems = (show) => {
+      $("cookItems").hidden = !show;
+      $("cookIngBtn").setAttribute("aria-expanded", String(show));
+    };
+    showCookItems(localStorage.getItem(COOK_ITEMS) !== "0");
     $("cookIngBtn").onclick = () => {
-      const ul = $("cookItems");
-      ul.hidden = !ul.hidden;
-      $("cookIngBtn").setAttribute("aria-expanded", String(!ul.hidden));
+      const show = $("cookItems").hidden;
+      showCookItems(show);
+      localStorage.setItem(COOK_ITEMS, show ? "1" : "0");
     };
     document.addEventListener("keydown", (e) => {
       if ($("cook").hidden) return;
@@ -340,8 +382,14 @@
       else if (e.key === "ArrowRight") go(1);
       else if (e.key === "ArrowLeft") go(-1);
     });
-    document.addEventListener("visibilitychange", keepAwake);
+    document.addEventListener("visibilitychange", () => {
+      keepAwake();
+      if (document.visibilityState === "visible") loadTimers();   // back from the lock screen: catch up
+    });
+    // timers started on another phone show up here too
+    poll = setInterval(() => { if (document.visibilityState === "visible") loadTimers(); }, POLL_MS);
     L.onChange(() => { if (R) render(); });
+    loadTimers();
     load();
   });
 })();

@@ -32,7 +32,9 @@ def main():
     store = Store(db)
     settings = Settings(db, cfg.tz)
     settings.warm_calendar()            # read the calendars while the server starts
-    httpd = make_server(App(cfg, store, settings))
+    app = App(cfg, store, settings)
+    app.timers.run_in_background()      # rings (via ntfy) also when no page is open
+    httpd = make_server(app)
     # systemd stops the service with SIGTERM: exit cleanly so the database is closed properly
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     logging.info("ruokalista on http://%s:%d", cfg.host, cfg.port)

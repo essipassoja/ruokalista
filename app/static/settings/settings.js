@@ -210,6 +210,29 @@
       c.error ? `✕ ${c.name}: ${c.error}` : [`✓ ${c.name} · `, L.t("calendar_ok", { inline: true }), ` · ${c.events} `, L.t("calendar_events", { inline: true })], h("br"))));
   }
 
+  // ---------------- timer notifications (ntfy) ----------------
+  const ntfyValues = () => ({ ntfy_topic: $("ntfy_topic").value.trim(), ntfy_server: $("ntfy_server").value.trim() || "https://ntfy.sh" });
+
+  /** Opened on the phone, the link subscribes the ntfy app to the topic. */
+  function drawNtfyLink() {
+    const { ntfy_topic: topic, ntfy_server: server } = ntfyValues();
+    const ok = /^[A-Za-z0-9_-]{1,64}$/.test(topic);
+    $("ntfySub").hidden = !ok;
+    if (!ok) return;
+    const a = $("ntfySubLink");
+    a.href = `${server.replace(/\/$/, "")}/${topic}`;
+    a.replaceChildren(L.t("ntfy_sub_link", { inline: true }), ` (${a.href})`);
+  }
+
+  async function ntfyTest() {
+    const msg = $("ntfyMsg");
+    msg.replaceChildren("…");
+    $("ntfyTest").disabled = true;
+    try { await api.post("/api/timers/test", ntfyValues()); msg.replaceChildren(L.t("ntfy_sent", { inline: true })); }
+    catch (e) { msg.replaceChildren(h("span", { class: "bad" }, e.message)); }
+    finally { $("ntfyTest").disabled = false; }
+  }
+
   // ---------------- whole page ----------------
   function render() {
     drawMembers();
@@ -224,6 +247,10 @@
     $("piltti").checked = S.piltti;
     $("calendar_urls").value = S.calendar_urls;
     $("calendar_words").value = S.calendar_words;
+    // a random topic is suggested; it is kept once saved
+    $("ntfy_topic").value = S.ntfy_topic || $("ntfy_topic").value || "ruokalista-" + Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, "0")).join("");
+    $("ntfy_server").value = S.ntfy_server === "https://ntfy.sh" ? "" : S.ntfy_server;
+    drawNtfyLink();
     drawPublics();
     drawPeriods();
     drawFoodHolidays();
@@ -255,6 +282,7 @@
     S.piltti = $("piltti").checked;
     S.calendar_urls = $("calendar_urls").value;
     S.calendar_words = $("calendar_words").value;
+    Object.assign(S, ntfyValues());
     $("save").disabled = true;
     try {
       take(await api.post("/api/settings/save", { settings: S, members, periods, food_holidays: foods, shops }));
@@ -278,6 +306,8 @@
   document.addEventListener("DOMContentLoaded", () => {
     $("form").addEventListener("submit", save);
     $("form").addEventListener("input", touch);
+    for (const k of ["ntfy_topic", "ntfy_server"]) $(k).addEventListener("input", drawNtfyLink);
+    $("ntfyTest").onclick = ntfyTest;
     $("form").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.tagName === "INPUT") e.preventDefault(); });
     $("addShop").onclick = () => {
       shops.push({ id: null, name_fi: "", name_en: "", main: false });
