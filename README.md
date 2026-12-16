@@ -14,7 +14,11 @@ gets learned along the way. The full plan is in [PLAN.md](PLAN.md).
 - **Search in both languages** everywhere: *milk* and *maito* both find **Maito / Milk**, *maito* finds
   *kevytmaito*, and *pahkina* finds *pähkinä*
 - **Cooking view**: amounts scaled to any number of portions, tick off ingredients and steps, one step at a time
-  in large text, timers from the step text ("simmer 20 min" → ⏱ 20 min), and the screen stays on (over https)
+  in large text with the ingredients list open above it, timers from the step text ("simmer 20 min" → ⏱ 20 min),
+  and the screen stays on (over https)
+- **Timers run on the Pi**: they keep going when the app is closed, every device sees them, and when one runs out
+  every phone subscribed to the ntfy topic set in Settings → Timer notifications rings ([ntfy](https://ntfy.sh),
+  free app). An open recipe page beeps too.
 - **FI / EN button** in the header swaps the main language on that device; the other language is always shown
   smaller underneath
 - **Settings**: family members (age → portion size, usual lunch and dinner days at home), portion sizes by age, summer /
@@ -224,8 +228,12 @@ All JSON. Changes are `POST` with `Content-Type: application/json`.
 | `GET /api/shops` | the shops and the family members |
 | `GET /api/regulars`, `POST /api/regulars/save`, `…/delete` | regular items: `{"id"?, "ingredient_id" \| "text_fi"/"text_en", "amount", "unit", "every": "week" \| "2weeks" \| "month" \| "ask"}` |
 | `GET /api/export?what=all` | all data and photos as a zip; `what=share` leaves out everything about the family, `&photos=0` the photos |
+| `GET /api/timers` | running timers (and finished ones not yet closed), with the server's clock `now` |
+| `POST /api/timers/start` | `{"seconds", "name_fi", "name_en", "recipe_id"?, "click"?}`: `click` is opened from the notification |
+| `POST /api/timers/dismiss` | `{"id"}`: close a timer (stops it if it's still running) |
+| `POST /api/timers/test` | `{"ntfy_topic", "ntfy_server"?}`: a test notification, before the settings are saved |
 
-The Settings page has no password, like the rest of the app, and holds the secret calendar address:
+The Settings page has no password, like the rest of the app, and holds the secret calendar address and ntfy topic:
 another reason never to open the port to the internet.
 
 Errors come back as `{"error": "Finnish message / English message"}` with status 400.
@@ -242,6 +250,7 @@ app/
   planner.py       the weekly menu: who eats, cooking sessions and leftovers, the rules, suggesting
   groceries.py     the grocery list: adding amounts up, units, regular and own items, ticks
   photos.py        our own photos, as files next to the database
+  timers.py        cooking timers, and the ntfy message when one runs out
   webimport.py     a recipe from a web address (schema.org/Recipe)
   pasteimport.py   a recipe pasted from Claude, and the instructions for writing one
   holidays.py      Finnish public holidays and holiday food dates for any year

@@ -24,6 +24,7 @@ from .photos import Photos
 from .planner import Planner
 from .settings import Settings
 from .store import Store
+from .timers import Timers
 from .webimport import import_recipe
 
 STATIC = Path(__file__).parent / "static"
@@ -56,9 +57,11 @@ def _one(q: dict, key: str) -> str:
 
 
 class App:
-    def __init__(self, cfg: Config, store: Store, settings: Settings, planner: Planner | None = None):
+    def __init__(self, cfg: Config, store: Store, settings: Settings, planner: Planner | None = None,
+                 timers: Timers | None = None):
         self.cfg, self.store, self.settings = cfg, store, settings
         self.planner = planner or Planner(store.db, store, settings)
+        self.timers = timers or Timers(store.db, settings)
         self.groceries = Groceries(store.db, store, settings, self.planner)
         self.photos = Photos(store.db, Path(cfg.db_path).parent / "photos")
 
@@ -129,6 +132,19 @@ class App:
 
     def prefs(self, _q):
         return self.settings.prefs()
+
+    # ---------------- cooking timers ----------------
+    def timer_list(self, _q):
+        return self.timers.list()
+
+    def timer_start(self, _q, body):
+        return self.timers.start(body)
+
+    def timer_dismiss(self, _q, body):
+        return self.timers.dismiss(body)
+
+    def timer_test(self, _q, body):
+        return self.timers.test(body)
 
     def days(self, q):
         try:
@@ -282,6 +298,7 @@ class App:
         "/api/recipe": "recipe", "/api/recipes/paste-help": "paste_help", "/api/settings": "settings_page", "/api/prefs": "prefs", "/api/days": "days", "/api/holidays": "food_holidays", "/api/today": "today",
         "/api/plan": "plan", "/api/plan/candidates": "plan_candidates",
         "/api/groceries": "grocery_list", "/api/groceries/regulars": "plan_regulars", "/api/groceries/more": "grocery_more", "/api/regulars": "regulars",
+        "/api/timers": "timer_list",
     }
     POST_ROUTES = {
         "/api/ingredients/save": "save_ingredient", "/api/ingredients/delete": "delete_ingredient",
@@ -300,6 +317,7 @@ class App:
         "/api/groceries/tick": "grocery_tick", "/api/groceries/untick": "grocery_untick",
         "/api/groceries/order": "grocery_order", "/api/groceries/more": "grocery_add_more", "/api/groceries/shop": "grocery_shop", "/api/groceries/regulars/set": "plan_set_regulars",
         "/api/regulars/save": "regular_save", "/api/regulars/delete": "regular_delete",
+        "/api/timers/start": "timer_start", "/api/timers/dismiss": "timer_dismiss", "/api/timers/test": "timer_test",
     }
 
 

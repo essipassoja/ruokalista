@@ -39,6 +39,7 @@
       <a href="#s-holidays" data-t="holidays"></a>
       <a href="#s-food" data-t="holiday_food"></a>
       <a href="#s-calendar" data-t="calendar"></a>
+      <a href="#s-notify" data-t="timer_notify"></a>
       <a href="#s-shops" data-t="shops"></a>
       <a href="#s-store" data-t="store_order"></a>
       <a href="#s-lang" data-t="language"></a>
@@ -109,6 +110,24 @@
         <label class="field"><span data-t="calendar_words"></span>
           <input type="text" id="calendar_words" maxlength="300"><small data-t="calendar_words_hint"></small></label>
         <p class="hint" id="calStatus"></p>
+      </fieldset>
+
+      <fieldset class="panel" id="s-notify">
+        <legend data-t="timer_notify"></legend>
+        <p class="hint" data-t="ntfy_hint"></p>
+        <label class="field"><span data-t="ntfy_topic"></span>
+          <input type="text" id="ntfy_topic" maxlength="64" spellcheck="false" autocapitalize="off">
+          <small data-t="ntfy_topic_hint"></small></label>
+        <p class="hint" id="ntfySub" hidden><a id="ntfySubLink" href="#" target="_blank" rel="noopener"></a></p>
+        <details class="advanced"><summary data-t="advanced"></summary>
+          <label class="field"><span data-t="ntfy_server"></span>
+            <input type="url" id="ntfy_server" placeholder="https://ntfy.sh" spellcheck="false">
+            <small data-t="ntfy_server_hint"></small></label>
+        </details>
+        <div class="row">
+          <button type="button" id="ntfyTest">🔔 <span data-t="ntfy_test" data-inline></span></button>
+          <span class="hint" id="ntfyMsg" role="status"></span>
+        </div>
       </fieldset>
 
       <fieldset class="panel" id="s-shops">

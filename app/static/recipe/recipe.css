@@ -63,6 +63,9 @@ body.cooking { overflow: hidden; }
 .timer .tleft { font-variant-numeric: tabular-nums; font-size: 18px; }
 .timer.done { background: var(--bad); color: #fff; border-color: var(--bad); animation: pulse 1s infinite alternate; }
 .timer.done .alt { color: #fff; }
+.timer.old { animation: none; }       /* ran out before this page was opened: shown, not rung */
+.timer .tname { max-width: min(46vw, 320px); }
+.timer a.tname { color: inherit; }
 @keyframes pulse { to { opacity: .75; } }
 
 /* our own photos */

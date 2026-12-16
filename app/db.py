@@ -264,6 +264,19 @@ MIGRATIONS = [
         coalesce((SELECT date(max(start), '+7 days') FROM plans WHERE status='confirmed'), ''));
     INSERT INTO grocery_weeks SELECT DISTINCT week FROM next_items;
     """,
+    # 13: cooking timers, kept here so they go on when the page is closed; a message goes to ntfy when one runs out
+    """
+    CREATE TABLE timers (
+        id         INTEGER PRIMARY KEY,
+        recipe_id  INTEGER REFERENCES recipes(id) ON DELETE SET NULL,
+        name_fi    TEXT NOT NULL DEFAULT '',          -- "Vaihe 3 · 20 min"
+        name_en    TEXT NOT NULL DEFAULT '',
+        total      INTEGER NOT NULL,                  -- seconds, as started
+        end_at     REAL NOT NULL,                     -- unix time it runs out
+        click      TEXT NOT NULL DEFAULT '',          -- the recipe's address, opened from the notification
+        sent       INTEGER NOT NULL DEFAULT 0         -- ran out and handled (closing it deletes the row)
+    );
+    """,
 ]
 
 

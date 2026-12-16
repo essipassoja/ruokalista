@@ -40,6 +40,8 @@ DEFAULTS = {
     "calendar_urls": "",              # secret iCal addresses, one per line
     "calendar_words": "loma, vapaa, holiday",   # all-day events with these words are days off
     "section_order": [s[0] for s in vocab.SECTIONS],
+    "ntfy_server": "https://ntfy.sh",  # where timer messages go
+    "ntfy_topic": "",                  # empty: no messages; works like a password
 }
 MAX_MEMBERS, MAX_PERIODS, MAX_SHOPS = 12, 40, 30
 DEFAULT_LUNCH = "1111111"   # Mon..Sun
@@ -102,6 +104,13 @@ def check_settings(d: dict) -> dict:
     if len(lines) > 10:
         raise ValueError("Enintään 10 kalenteria / At most 10 calendars")
     out["calendar_urls"] = "\n".join(lines)
+    server = str(s.get("ntfy_server") or DEFAULTS["ntfy_server"]).strip().rstrip("/")
+    if not re.fullmatch(r"https?://[^\s/]+(/\S*)?", server) or len(server) > 200:
+        raise ValueError("ntfy-palvelimen osoitteen pitää alkaa https:// / The ntfy server address must start with https://")
+    topic = str(s.get("ntfy_topic") or "").strip()
+    if topic and not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", topic):
+        raise ValueError("ntfy-aihe: kirjaimet a–z, numerot, - ja _ / ntfy topic: letters a–z, digits, - and _")
+    out["ntfy_server"], out["ntfy_topic"] = server, topic
     return out
 
 
