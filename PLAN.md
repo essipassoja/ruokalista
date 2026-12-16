@@ -185,7 +185,18 @@ A new week is planned in three steps, shown as **1 Who eats · 2 Special food ·
 - The answers are saved with the plan and can be changed later from **Who eats** in the planner. Changing them
   updates which lunches need leftovers, the amounts and the grocery list.
 
-**2. Any special food this week? / Onko tällä viikolla erikoisruokia?**
+- **Eating out? / Syödäänkö ulkona?** on the same screen: meals the whole family eats somewhere else (guests
+  included). Nothing is cooked or bought for them, no leftovers are planned for them, and the plan shows
+  "🍽 Eating out". Marking a meal later (Who eats) removes a suggestion cooked for it.
+
+**Last week? / Viime viikko** (only when last week was planned and confirmed): last week's dishes, ticked as
+cooked. A dish we didn't cook is unticked and moves to this week's first free dinner, with its sides, locked:
+- its ingredients were bought already, so it isn't on this week's grocery list (perishable ones get a reminder to
+  cook them soon);
+- last week shows it as "Not cooked → next week", and it doesn't count as cooked in the recipe's history;
+- each dish is asked about once; the planner's **Last week** button offers the rest after the week is planned.
+
+**Special food? / Onko tällä viikolla erikoisruokia?**
 - Special food is food from something we don't always have, like **moose** or **reindeer** meat. A recipe is marked
   *special food* in its editor; the recipe list can filter by it.
 - The planner never suggests special food on its own (not when suggesting the week, not when swapping). Here

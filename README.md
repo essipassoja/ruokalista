@@ -27,7 +27,8 @@ gets learned along the way. The full plan is in [PLAN.md](PLAN.md).
   A preview shows the coming four weeks as weekday or weekend days, and why.
 
 - **Menu planner** (`/plan`) in three steps: **1.** who eats which meals, a day × lunch/dinner matrix filled in
-  from the usual days in settings (tap a name to change it), and guests; **2.** special food we have this week
+  from the usual days in settings (tap a name to change it), guests, and meals we **eat out**; then, if last week
+  was planned, **last week's dishes** we didn't cook (they move to this week, and aren't bought again); **2.** special food we have this week
   (moose, reindeer…: recipes marked *special food* are never suggested on their own), each on a chosen dinner or
   wherever it fits best; **3.** the suggested week around them: the rules first (summer/winter, weekday/weekend food, food that
   spoils easily cooked at most N days after a shopping trip, at most one "not for kids" dish with Piltti for the
@@ -73,7 +74,8 @@ gets learned along the way. The full plan is in [PLAN.md](PLAN.md).
   show on the menu the chosen number of days before.
 
 - **Today** (`/`, the front page): today's lunch and dinner, what to cook today (also ahead for a later day, and
-  baking), and the coming days. A dish opens in the cooking view at the amount the menu says. The same is at
+  baking), and the coming days; the days of this week so far are above it, smaller, to see what's still
+  uncooked (the page opens at today). A dish opens in the cooking view at the amount the menu says. The same is at
   `/api/today`, which other apps on the home network may read (sahkovahti's front page could show it).
 
 - **History**: what we've cooked comes from the confirmed weeks: "cooked 3 times, last 12 Nov" on a recipe, and the
@@ -200,7 +202,7 @@ All JSON. Changes are `POST` with `Content-Type: application/json`.
 | `POST /api/photos/upload?recipe=N&taken=YYYY-MM-DD` | the photo itself, `Content-Type: image/jpeg` |
 | `POST /api/photos/cover`, `…/delete` | `{"id"}` |
 | `GET /photos/<file>.jpg` | a photo |
-| `GET /api/today?from=YYYY-MM-DD&days=N` | each day's meals and what's cooked, from the menus (open to other apps) |
+| `GET /api/today?from=YYYY-MM-DD&days=N` | each day's meals and what's cooked, from the menus (open to other apps); `&week=1` starts from the week's Saturday |
 | `GET /api/plan?start=YYYY-MM-DD` | a period's plan (a Saturday; default: the current one), or the "who's home" defaults |
 | `GET /api/plan/candidates?plan=N&date=…&meal=…` | every recipe with what it would break on that meal |
 | `POST /api/plan/create` | `{"start", "attendance", "guests", "specials": [{"recipe_id", "date"?}], "suggest": true}` |
@@ -213,6 +215,7 @@ All JSON. Changes are `POST` with `Content-Type: application/json`.
 | `POST /api/plan/session/save` | add or change a dish: `{"id"?, "plan_id", "recipe_id", "cook_date", "slots": [{"date", "meal"}], "scale"?}` |
 | `POST /api/plan/session/lock`, `…/swap`, `…/delete` | `{"id", "locked"?}` |
 | `POST /api/plan/session/side` | `{"id"}`: suggest a side dish for a main (choose one with `session/save` and `"side_of"`) |
+| `POST /api/plan/carry` | `{"id", "sessions": [ids]}`: last week's uncooked dishes (`carry_options` in the plan) onto this week; `create` takes them as `"carry"` |
 | `POST /api/plan/session/extend` | `{"id"}`: +1 day, the dish also covers the next day's lunch and dinner (that dinner must be free) |
 | `GET /api/groceries?plan=N` | a plan's grocery list (default: the confirmed week we're shopping for; the next one once everything is ticked) |
 | `POST /api/groceries/add` | `{"plan", "ingredient_id" \| "text_fi"/"text_en", "amount"?, "unit"?, "list": "main" \| "extra", "shop"?, "for"?: [member ids]}` |

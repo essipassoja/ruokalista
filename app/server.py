@@ -21,7 +21,7 @@ from .config import Config
 from .export import Export
 from .groceries import Groceries
 from .photos import Photos
-from .planner import Planner
+from .planner import Planner, saturday_on_or_before
 from .settings import Settings
 from .store import Store
 from .timers import Timers
@@ -177,6 +177,9 @@ class App:
             raise ValueError("from=YYYY-MM-DD, days=1..31") from None
         if not 1 <= n <= 31:
             raise ValueError("days=1..31")
+        if q.get("week") == ["1"]:          # the days of this week before it too (the Today page)
+            first = saturday_on_or_before(start)
+            start, n = first, (start - first).days + n
         return self.planner.menu(start, n)
 
     def plan_candidates(self, q):
@@ -228,6 +231,9 @@ class App:
 
     def session_extend(self, _q, body):
         return self.planner.extend_session(body)
+
+    def plan_carry(self, _q, body):
+        return self.planner.carry(body)
 
     # ---------------- the grocery list ----------------
     def grocery_list(self, q):
@@ -308,7 +314,7 @@ class App:
         "/api/recipes/save": "save_recipe", "/api/recipes/delete": "delete_recipe",
         "/api/recipes/favourite": "favourite", "/api/recipes/import": "import_recipe", "/api/recipes/paste": "paste_recipe", "/api/settings/save": "save_settings",
         "/api/plan/create": "plan_create", "/api/plan/delete": "plan_delete", "/api/plan/suggest": "plan_suggest",
-        "/api/plan/people": "plan_people", "/api/plan/specials": "plan_specials", "/api/plan/status": "plan_status", "/api/plan/day": "plan_day",
+        "/api/plan/people": "plan_people", "/api/plan/specials": "plan_specials", "/api/plan/carry": "plan_carry", "/api/plan/status": "plan_status", "/api/plan/day": "plan_day",
         "/api/plan/session/save": "session_save", "/api/plan/session/delete": "session_delete",
         "/api/plan/session/lock": "session_lock", "/api/plan/session/swap": "session_swap",
         "/api/plan/session/side": "session_side", "/api/plan/session/extend": "session_extend",

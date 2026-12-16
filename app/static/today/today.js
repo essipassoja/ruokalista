@@ -6,6 +6,10 @@
   const cookLink = (x) => `/recipes/${x.recipe_id}` + (x.scale && x.scale !== 1 ? `?scale=${x.scale}` : "");
 
   function dish(x, big) {
+    if (x.moved) {          // not cooked that day: moved to the next week
+      return h("li", { class: "dish moved" }, h("a", { href: `/recipes/${x.recipe_id}` }, L.bi(x.fi, x.en, { inline: true })),
+        " ", h("span", { class: "badge" }, L.t("moved_badge", { inline: true })));
+    }
     if (x.leftovers) {
       return h("li", { class: "dish left" + (x.side ? " side" : "") }, h("span", { class: "lbl" }, x.side ? "＋ " : ["↺ ", L.t("leftovers", { inline: true }), ": "]),
         h("a", { href: `/recipes/${x.recipe_id}` }, L.bi(x.fi, x.en, { inline: !big })),
@@ -23,6 +27,7 @@
     return h("div", { class: "meals" }, day.meals.map((m) => h("div", { class: "meal-row " + m.meal },
       h("div", { class: "mname" }, L.t("meal_" + m.meal, { inline: !big })),
       m.dishes.length ? h("ul", { class: "dishes" }, m.dishes.map((x) => dish(x, big)))
+        : m.out ? h("p", { class: "muted" }, "🍽 ", L.t("eating_out", { inline: true }))
         : h("p", { class: "muted" + (m.missing ? " bad" : "") },
           m.from_last_week ? L.t("from_last_week", { inline: true })
             : m.people ? L.t("nothing_planned", { inline: true }) : L.t("nobody_home", { inline: true })))));
@@ -42,11 +47,17 @@
 
   function render() {
     L.fill();
-    const [today, ...rest] = D.days;
+    // the days of this week so far (to see what's still uncooked), today, then the coming days
+    const at = Math.max(0, D.days.findIndex((d) => d.date === D.today));
+    const past = D.days.slice(0, at), today = D.days[at], rest = D.days.slice(at + 1);
     const main = $("main");
     const noPlan = D.days.every((d) => !d.plan);
     main.replaceChildren(...[
-      h("section", { class: "panel today" },
+      past.length ? h("div", { class: "past" },
+        h("h2", { class: "past-head" }, L.t("earlier_this_week", { inline: true })),
+        past.map((d) => h("section", { class: "panel day past-day" },
+          h("h3", {}, dayLabel(d.date)), meals(d, false)))) : null,
+      h("section", { class: "panel today", id: "todayPanel" },
         h("div", { class: "panel-head" }, h("h2", {}, dayLabel(today.date)),
           today.plan && today.type === "weekend" ? h("span", { class: "badge" }, L.t("weekend_day", { inline: true })) : null),
         meals(today, true),
@@ -64,8 +75,11 @@
   }
 
   async function load() {
-    try { D = await api.get("/api/today?days=7"); } catch (e) { $("main").replaceChildren(h("p", { class: "empty" }, e.message)); return; }
+    try { D = await api.get("/api/today?days=7&week=1"); } catch (e) { $("main").replaceChildren(h("p", { class: "empty" }, e.message)); return; }
+    const first = !$("todayPanel");
     render();
+    // the earlier days are above: start the page at today
+    if (first && D.days[0]?.date !== D.today) $("todayPanel")?.scrollIntoView({ block: "start" });
   }
 
   document.addEventListener("DOMContentLoaded", async () => {

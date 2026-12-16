@@ -129,7 +129,7 @@ class Planner:
             out = [d["date"] for d in fr["days"] if "dinner" in d["meals"] and not usual(m, "dinner_days", d)]
             if out:
                 away[mid] = out
-        return {"lunch": lunch, "dinner_away": away}
+        return {"lunch": lunch, "dinner_away": away, "out": []}
 
     def check_people(self, fr: dict, members: list[dict], attendance, guests) -> tuple[dict, dict]:
         if not isinstance(attendance, dict) or not isinstance(guests, dict):
@@ -148,6 +148,12 @@ class Planner:
                 if not isinstance(ds, list) or any(x not in dates for x in ds):
                     raise ValueError(f"{part}: päivä ei ole tällä jaksolla / a day outside this period")
                 out[part][str(mid)] = sorted(set(ds))
+        # meals the whole family eats out ("2027-01-22 dinner"): nothing is cooked or bought for them
+        eat_out = attendance.get("out", [])
+        meals = {f"{d['date']} {m}" for d in fr["days"] for m in d["meals"]}
+        if not isinstance(eat_out, list) or any(x not in meals for x in eat_out):
+            raise ValueError("Ulkona syöminen: ateria ei ole tällä jaksolla / Eating out: a meal outside this period")
+        out["out"] = sorted(set(eat_out))
         g_out = {}
         for key, g in guests.items():
             day, _, meal = str(key).partition(" ")
@@ -160,10 +166,21 @@ class Planner:
                 g_out[f"{day} {meal}"] = {"adults": a, "kids": k}
         return out, g_out
 
+    @staticmethod
+    def _out(ctx, day: str, meal: str) -> bool:
+        """The whole family eats this meal out."""
+        return f"{day} {meal}" in ctx["attendance"].get("out", ())
+
+    def _wanted(self, ctx, day: str, meal: str) -> bool:
+        """Someone eats this meal at home: family or guests."""
+        return not self._out(ctx, day, meal) and bool(self._eaters(ctx, day, meal) or ctx["guests"].get(f"{day} {meal}"))
+
     def _eaters(self, ctx, day: str, meal: str) -> list[dict]:
         """Family members eating a meal: lunch from the plan's answers (or the usual lunch days for
         someone added later), dinner and breakfast unless away."""
         att, out = ctx["attendance"], []
+        if self._out(ctx, day, meal):
+            return out
         for m in ctx["members"]:
             mid = str(m["id"])
             if meal == "lunch":
@@ -182,6 +199,8 @@ class Planner:
     def _portions(self, ctx, day: str, meal: str, no_kids: bool) -> tuple[float, int, int]:
         """(portions, people, Piltti jars) for one meal."""
         total, people, piltti = 0.0, 0, 0
+        if self._out(ctx, day, meal):
+            return total, people, piltti            # eating out, guests too
         for m in self._eaters(ctx, day, meal):
             people += 1
             if no_kids and m["group"] in NO_KIDS_GROUPS:
@@ -202,6 +221,7 @@ class Planner:
         p["attendance"], p["guests"] = json.loads(p["attendance"]), json.loads(p["guests"])
         p["attendance"].setdefault("lunch", {})
         p["attendance"].setdefault("dinner_away", {})
+        p["attendance"].setdefault("out", [])
         return p
 
     def draft(self, plan_id) -> dict:
@@ -213,15 +233,16 @@ class Planner:
         return p
 
     def _sessions(self, plan_id: int) -> list[dict]:
-        rows = self.db.query("SELECT id, recipe_id, cook_date, locked, scale, holiday, side_of FROM sessions WHERE plan_id=? ORDER BY id",
-                             (plan_id,))
+        rows = self.db.query("SELECT id, recipe_id, cook_date, locked, scale, holiday, side_of, carried_from, "
+                             "EXISTS (SELECT 1 FROM sessions y WHERE y.carried_from=sessions.id) AS moved "
+                             "FROM sessions WHERE plan_id=? ORDER BY id", (plan_id,))
         slots = self.db.query("SELECT s.session_id, s.date, s.meal FROM session_slots s JOIN sessions x ON x.id=s.session_id "
                               "WHERE x.plan_id=?", (plan_id,))
         by = {}
         for s in slots:
             by.setdefault(s["session_id"], []).append((s["date"], s["meal"]))
         for r in rows:
-            r["locked"] = bool(r["locked"])
+            r["locked"], r["moved"] = bool(r["locked"]), bool(r["moved"])
             r["slots"] = sorted(by.get(r["id"], []), key=lambda x: (x[0], MEALS.index(x[1])))
         return rows
 
@@ -235,6 +256,7 @@ class Planner:
         history = {}
         for r in self.db.query("SELECT x.recipe_id, max(x.cook_date) AS last FROM sessions x JOIN plans p ON p.id=x.plan_id "
                                "WHERE p.status='confirmed' AND p.id<>? AND x.cook_date>=? AND x.cook_date<? "
+                               "AND NOT EXISTS (SELECT 1 FROM sessions y WHERE y.carried_from=x.id) "
                                "GROUP BY x.recipe_id", (p["id"], since, p["start"])):
             history[r["recipe_id"]] = r["last"]
         hols = self.food.occurrences(start, date.fromisoformat(fr["end"]))
@@ -333,7 +355,8 @@ class Planner:
         if rows:
             return {**base, **self.view(rows[0]["id"])}
         fr = self.frame(start, s["shop_day"])
-        return {**base, "frame": fr, "plan": None, "defaults": self.default_attendance(fr, members)}
+        return {**base, "frame": fr, "plan": None, "defaults": self.default_attendance(fr, members),
+                "carry_options": self.carry_options(start)}
 
     def view(self, plan_id) -> dict:
         p = self._plan(plan_id)
@@ -349,6 +372,9 @@ class Planner:
             for sl in x["slots"]:
                 cover.setdefault(sl, []).append(x["id"])
             chk = self.check(ctx, r, x["cook_date"], x["slots"], x["id"])
+            if x["carried_from"] and r["perishable"]:
+                chk["warnings"].append(warn("bought_earlier", "Ostettu viime viikolla: tee pian",
+                                            "Bought last week: cook it soon"))
             no_kids = r["not_for_kids"]
             need, people, piltti = 0.0, 0, 0
             for d, m in x["slots"]:
@@ -369,6 +395,8 @@ class Planner:
             sessions.append({
                 "id": x["id"], "recipe_id": r["id"], "cook_date": x["cook_date"], "locked": x["locked"], "holiday": x["holiday"],
                 "side_of": x["side_of"],
+                # from last week, bought then (not on this week's grocery list); moved: not cooked, moved to the next week
+                "carried": bool(x["carried_from"]), "moved": x["moved"],
                 "needs_side": r["dish"] == "needs_side" and x["slots"] != [] and
                 not any(y["side_of"] == x["id"] for y in ctx["sessions"]),
                 "slots": [{"date": d, "meal": m} for d, m in x["slots"]], "scale": scale, "scale_set": bool(x["scale"]),
@@ -388,7 +416,8 @@ class Planner:
                 ids = cover.get((d["date"], m), [])
                 info = {"date": d["date"], "meal": m, "portions": round(portions, 2), "people": people,
                         "eaters": [e["id"] for e in self._eaters(ctx, d["date"], m)],
-                        "guests": ctx["guests"].get(f"{d['date']} {m}"), "sessions": ids}
+                        "guests": ctx["guests"].get(f"{d['date']} {m}"), "sessions": ids,
+                        "out": self._out(ctx, d["date"], m)}
                 if not ids and people and m in ("lunch", "dinner"):
                     if m == "lunch" and (d["date"], m) == first:
                         info["from_last_week"] = True
@@ -409,6 +438,9 @@ class Planner:
                      "piltti": piltti_total,
                      "extra_run": {"date": x["date"], "items": list(extra_items.values())} if x and extra_items else None,
                      "holidays": self._holiday_view(ctx), "reminders": self._reminders(ctx)},
+            # last week's dishes still to ask about, while this week is being planned
+            "carry_options": self.carry_options(date.fromisoformat(p["start"]), ctx["recipes"])
+            if p["status"] == "draft" else [],
             "defaults": self.default_attendance(fr, ctx["members"]),
         }
 
@@ -439,9 +471,9 @@ class Planner:
                     dishes.append({"recipe_id": x["recipe_id"], "fi": x["recipe"]["name_fi"], "en": x["recipe"]["name_en"],
                                    "leftovers": (first["date"], first["meal"]) != (sl["date"], sl["meal"]),
                                    "cook_date": x["cook_date"], "scale": x["scale"], "holiday": x["holiday"],
-                                   "side": bool(x["side_of"])})
+                                   "side": bool(x["side_of"]), "moved": x["moved"]})
                 days[sl["date"]]["meals"].append({"meal": sl["meal"], "people": sl["people"], "dishes": dishes,
-                                                  "from_last_week": sl.get("from_last_week", False),
+                                                  "from_last_week": sl.get("from_last_week", False), "out": sl["out"],
                                                   "missing": bool(sl.get("warning"))})
             for x in p["sessions"]:
                 if x["cook_date"] in days:
@@ -585,6 +617,7 @@ class Planner:
             plan_id = c.execute("INSERT INTO plans(start, shop_day, attendance, guests) VALUES(?,?,?,?)",
                                 (start.isoformat(), shop_day, json.dumps(att), json.dumps(guests))).lastrowid
         self._add_holiday_food(plan_id)
+        self._place_carried(plan_id, body.get("carry") or [])     # bought already: cooked first
         self._place_specials(plan_id, body.get("specials") or [])
         if body.get("suggest", True):
             self.suggest(plan_id)
@@ -614,8 +647,7 @@ class Planner:
             fixed = {sl for x in ctx["sessions"] if x["locked"] or x["holiday"] or
                      ctx["recipes"].get(x["recipe_id"], {}).get("category") != "food" for sl in x["slots"]}
             covered = {sl for x in ctx["sessions"] for sl in x["slots"]}
-            dinners = [d for d, m in all_slots if m == "dinner" and (d, m) not in fixed and
-                       (self._eaters(ctx, d, m) or ctx["guests"].get(f"{d} {m}"))]
+            dinners = [d for d, m in all_slots if m == "dinner" and (d, m) not in fixed and self._wanted(ctx, d, m)]
             want = sp.get("date") or None
             if want is not None:
                 if want not in {d for d, m in all_slots if m == "dinner"}:
@@ -634,31 +666,102 @@ class Planner:
                     return (len(bad), (d, "dinner") in covered,
                             long and ctx["day"][d]["type"] != "weekend", self.rng.random())
                 day = min(dinners, key=rank)
-            # a suggestion cooked for that dinner gives way; one cooked earlier, whose second day it
-            # was, just ends the day before
-            on = [x for x in ctx["sessions"] if (day, "dinner") in x["slots"]]
-            old = [x["id"] for x in on if x["slots"][0] == (day, "dinner")]
-            cut = [x["id"] for x in on if x["slots"][0] != (day, "dinner")]
-            slots = [(day, "dinner")]
-            nxt = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
-            if (nxt, "lunch") in all_slots and (nxt, "lunch") not in fixed and self._eaters(ctx, nxt, "lunch") \
-                    and r["reheats"] and r["keeps_days"] >= 1:
-                slots.append((nxt, "lunch"))
-            gone = set(old) | {x["id"] for x in ctx["sessions"] if x["side_of"] in old}
-            left = {sl for x in ctx["sessions"] if x["id"] not in gone for sl in x["slots"]}
-            if self.two_day(r) and self._free_dinner(ctx, nxt, all_slots, left):
-                slots.append((nxt, "dinner"))   # it lasts two days, like a suggestion would
-            with self.db.tx() as c:
-                if old:
-                    c.execute(f"DELETE FROM sessions WHERE id IN ({','.join('?' * len(old))})", old)
-                for sid in cut:                 # its lunch that day is still eaten from it
-                    c.execute("DELETE FROM session_slots WHERE session_id=? AND (date>? OR (date=? AND meal='dinner'))",
-                              (sid, day, day))
-                if len(slots) > 1:          # its leftovers take the next lunch from a suggestion's
-                    c.execute("DELETE FROM session_slots WHERE date=? AND meal='lunch' AND session_id IN "
-                              "(SELECT id FROM sessions WHERE plan_id=? AND locked=0 AND holiday IS NULL)", (nxt, plan_id))
-                sid = _new_session(c, plan_id, r["id"], day, slots, locked=1)
-            self._tidy_sides(plan_id, add_for=[sid])
+            self._put_dinner(plan_id, ctx, r, day, fixed)
+
+    def _put_dinner(self, plan_id: int, ctx, r: dict, day: str, fixed: set, carried_from: int | None = None) -> int:
+        """A locked dish on a dinner (special food, or one moved from last week), with its leftovers.
+        A suggestion cooked for that dinner gives way; one cooked earlier, whose second day it was,
+        just ends the day before."""
+        all_slots = self.slots_of(ctx["frame"])
+        on = [x for x in ctx["sessions"] if (day, "dinner") in x["slots"]]
+        old = [x["id"] for x in on if x["slots"][0] == (day, "dinner")]
+        cut = [x["id"] for x in on if x["slots"][0] != (day, "dinner")]
+        slots = [(day, "dinner")]
+        nxt = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+        if (nxt, "lunch") in all_slots and (nxt, "lunch") not in fixed and self._eaters(ctx, nxt, "lunch") \
+                and r["reheats"] and r["keeps_days"] >= 1:
+            slots.append((nxt, "lunch"))
+        gone = set(old) | {x["id"] for x in ctx["sessions"] if x["side_of"] in old}
+        left = {sl for x in ctx["sessions"] if x["id"] not in gone for sl in x["slots"]}
+        if self.two_day(r) and self._free_dinner(ctx, nxt, all_slots, left):
+            slots.append((nxt, "dinner"))   # it lasts two days, like a suggestion would
+        with self.db.tx() as c:
+            if old:
+                c.execute(f"DELETE FROM sessions WHERE id IN ({','.join('?' * len(old))})", old)
+            for x in cut:                   # its lunch that day is still eaten from it
+                c.execute("DELETE FROM session_slots WHERE session_id=? AND (date>? OR (date=? AND meal='dinner'))",
+                          (x, day, day))
+            if len(slots) > 1:              # its leftovers take the next lunch from a suggestion's
+                c.execute("DELETE FROM session_slots WHERE date=? AND meal='lunch' AND session_id IN "
+                          "(SELECT id FROM sessions WHERE plan_id=? AND locked=0 AND holiday IS NULL)", (nxt, plan_id))
+            sid = _new_session(c, plan_id, r["id"], day, slots, locked=1, carried_from=carried_from)
+        self._tidy_sides(plan_id, add_for=[sid])
+        return sid
+
+    # ---------------- dishes we didn't cook last week ----------------
+    def _last_week(self, start: date) -> dict | None:
+        rows = self.db.query("SELECT id FROM plans WHERE start=? AND status='confirmed'",
+                             ((start - timedelta(days=7)).isoformat(),))
+        return self._plan(rows[0]["id"]) if rows else None
+
+    def carry_options(self, start: date, recipes: dict | None = None) -> list[dict]:
+        """Last week's dishes, to ask whether they were cooked: one that wasn't moves to this week.
+        Only the mains (their sides come along), and not those moved already."""
+        prev = self._last_week(start)
+        if not prev:
+            return []
+        recipes = recipes or {r["id"]: r for r in self.store.recipes()}
+        xs = self._sessions(prev["id"])
+        out = []
+        for x in xs:
+            r = recipes.get(x["recipe_id"])
+            if not r or r["category"] != "food" or x["side_of"] or not x["slots"] or x["moved"]:
+                continue
+            sides = [recipes[y["recipe_id"]] for y in xs if y["side_of"] == x["id"] and y["recipe_id"] in recipes]
+            out.append({"id": x["id"], "recipe_id": r["id"], "fi": r["name_fi"], "en": r["name_en"], "cover": r.get("cover"),
+                        "cook_date": x["cook_date"], "sides": [{"fi": s["name_fi"], "en": s["name_en"]} for s in sides]})
+        return sorted(out, key=lambda o: (o["cook_date"] or "", o["id"]))
+
+    def _place_carried(self, plan_id: int, ids) -> None:
+        """Last week's uncooked dishes onto this week's first free dinners (the food is bought and
+        waiting), with their sides. Locked; left off the grocery list."""
+        if not isinstance(ids, list) or len(ids) > 30:
+            raise ValueError("carry: virheellinen / invalid")
+        p = self._plan(plan_id)
+        allowed = {o["id"] for o in self.carry_options(date.fromisoformat(p["start"]))}
+        for raw in ids:
+            old_id = _id(raw, "carry")
+            if old_id not in allowed:
+                raise ValueError("Tätä ruokaa ei voi siirtää / That dish can't be moved")
+            old = self.db.query("SELECT id, recipe_id, scale FROM sessions WHERE id=?", (old_id,))[0]
+            ctx = self._context(p)
+            r = ctx["recipes"][old["recipe_id"]]
+            all_slots = self.slots_of(ctx["frame"])
+            fixed = {sl for x in ctx["sessions"] if x["locked"] or x["holiday"] or
+                     ctx["recipes"].get(x["recipe_id"], {}).get("category") != "food" for sl in x["slots"]}
+            covered = {sl for x in ctx["sessions"] for sl in x["slots"]}
+            dinners = [d for d, m in all_slots if m == "dinner" and (d, m) not in fixed and self._wanted(ctx, d, m)]
+            if not dinners:
+                raise ValueError("Ei vapaata päivällistä / No free dinner left")
+            day = min(dinners, key=lambda d: ((d, "dinner") in covered, d))   # the first free one
+            sid = self._put_dinner(plan_id, ctx, r, day, fixed, carried_from=old_id)
+            # its sides were bought too: the same ones come along (instead of a new suggestion)
+            sides = self.db.query("SELECT id, recipe_id, scale FROM sessions WHERE side_of=?", (old_id,))
+            if sides:
+                with self.db.tx() as c:
+                    c.execute("DELETE FROM sessions WHERE side_of=?", (sid,))
+                    for y in sides:
+                        _new_session(c, plan_id, y["recipe_id"], day, [], locked=1, scale=y["scale"],
+                                     side_of=sid, carried_from=y["id"])
+                self._tidy_sides(plan_id)
+
+    def carry(self, body: dict) -> dict:
+        """Last week's uncooked dishes added to a plan that exists already."""
+        p = self.draft(body.get("id"))
+        self._place_carried(p["id"], body.get("sessions") or [])
+        self._fill_dinners(p)
+        self._fill_lunches(p["id"])
+        return self.view(p["id"])
 
     def delete(self, plan_id) -> dict:
         p = self.draft(plan_id)
@@ -671,6 +774,17 @@ class Planner:
         fr = self.frame(date.fromisoformat(p["start"]), p["shop_day"])
         att, guests = self.check_people(fr, self.settings.members(), body.get("attendance"), body.get("guests") or {})
         self._touch(p["id"], attendance=json.dumps(att), guests=json.dumps(guests))
+        # meals now eaten out: a suggestion cooked for one goes, and no leftovers are eaten then
+        out = {tuple(x.split(" ")) for x in att["out"]}
+        if out:
+            with self.db.tx() as c:
+                for x in self._sessions(p["id"]):
+                    if x["slots"] and x["slots"][0] in out and not x["locked"] and not x["holiday"] and not x["side_of"]:
+                        c.execute("DELETE FROM sessions WHERE id=?", (x["id"],))
+                    elif x["slots"] and x["slots"][0] not in out:
+                        for d, m in set(x["slots"]) & out:
+                            c.execute("DELETE FROM session_slots WHERE session_id=? AND date=? AND meal=?", (x["id"], d, m))
+            self._tidy_sides(p["id"])
         self._fill_lunches(p["id"])    # lunches someone is now home for get leftovers where they can
         return self.view(p["id"])
 
@@ -862,9 +976,7 @@ class Planner:
         covered = {sl for x in ctx["sessions"] for sl in x["slots"]}
         all_slots = self.slots_of(ctx["frame"])
         for i, (day, meal) in enumerate(all_slots):
-            if meal != "dinner" or (day, meal) in covered:
-                continue
-            if not self._eaters(ctx, day, meal) and not ctx["guests"].get(f"{day} {meal}"):
+            if meal != "dinner" or (day, meal) in covered or not self._wanted(ctx, day, meal):
                 continue
             nxt = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
             want = [(day, "dinner")]
@@ -891,8 +1003,7 @@ class Planner:
 
     def _free_dinner(self, ctx, day: str, all_slots, covered) -> bool:
         """A dinner in the period with nothing on it yet and someone eating it."""
-        return (day, "dinner") in all_slots and (day, "dinner") not in covered and \
-            bool(self._eaters(ctx, day, "dinner") or ctx["guests"].get(f"{day} dinner"))
+        return (day, "dinner") in all_slots and (day, "dinner") not in covered and self._wanted(ctx, day, "dinner")
 
     @staticmethod
     def two_day(r: dict) -> bool:
@@ -913,7 +1024,7 @@ class Planner:
         all_slots = self.slots_of(ctx["frame"])
         covered = {sl for s in ctx["sessions"] for sl in s["slots"]}
         nxt = (date.fromisoformat(max(dinners)) + timedelta(days=1)).isoformat()
-        if (nxt, "dinner") not in all_slots or (nxt, "dinner") in covered:
+        if (nxt, "dinner") not in all_slots or (nxt, "dinner") in covered or self._out(ctx, nxt, "dinner"):
             raise ValueError("Seuraavan päivän päivällinen ei ole vapaana / The next day's dinner isn't free")
         add = [(nxt, "dinner")]
         if (nxt, "lunch") in all_slots and (nxt, "lunch") not in covered and self._eaters(ctx, nxt, "lunch"):

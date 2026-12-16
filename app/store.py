@@ -15,8 +15,9 @@ MAX_NAME = 120
 MAX_TEXT = 4000
 MAX_ITEMS = 100
 MAX_STEPS = 60
-# sessions of confirmed weeks up to today: what we have cooked
-COOKED = "FROM sessions x JOIN plans p ON p.id=x.plan_id WHERE p.status='confirmed' AND x.cook_date <= date('now', 'localtime')"
+# sessions of confirmed weeks up to today: what we have cooked (not those moved to the next week uncooked)
+COOKED = ("FROM sessions x JOIN plans p ON p.id=x.plan_id WHERE p.status='confirmed' AND x.cook_date <= date('now', 'localtime') "
+          "AND NOT EXISTS (SELECT 1 FROM sessions y WHERE y.carried_from=x.id)")
 
 
 def fold(s: str) -> str:
