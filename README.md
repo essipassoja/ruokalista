@@ -32,9 +32,11 @@ gets learned along the way. The full plan is in [PLAN.md](PLAN.md).
   wherever it fits best; **3.** the suggested week around them: the rules first (summer/winter, weekday/weekend food, food that
   spoils easily cooked at most N days after a shopping trip, at most one "not for kids" dish with Piltti for the
   toddler), then variety, favourites and nothing cooked in the last weeks. Every dinner's leftovers cover the next
-  lunch; amounts are scaled to who eats ("cook ×1.25"). Mains that need a side dish (meatballs, chicken marinades…) get one, with variety; a side is never a
+  lunch, and a dish that reheats well and keeps at least 2 days is **cooked for two days** (that dinner, the next day's
+  lunch and dinner, and the lunch after), so there's a cooking day only every other day; amounts are scaled to who eats ("cook ×1.25"). Mains that need a side dish (meatballs, chicken marinades…) get one, with variety; a side is never a
   meal on its own and follows its main (same day, same meals, leftovers). Every dish can be changed (⇄ choose another, ⟳ another suggestion,
-  a leftover lunch can get its own dish); lock, move, change which meals a dish
+  a leftover lunch can get its own dish, **+1 day** makes a dish last the next day too, **＋ Another dish** and
+  **＋ Add a side dish** for a holiday dinner with several mains and sides); lock, move, change which meals a dish
   covers, switch a day between weekday and weekend, add breakfasts, baking, drinks and preserving, and confirm the
   week. A confirmed week is read-only in the planner: *Undo confirm* brings the editing back. Fresh food cooked late in the week goes on an **extra run** list. Gaps and broken rules are shown, not hidden.
 
@@ -211,6 +213,7 @@ All JSON. Changes are `POST` with `Content-Type: application/json`.
 | `POST /api/plan/session/save` | add or change a dish: `{"id"?, "plan_id", "recipe_id", "cook_date", "slots": [{"date", "meal"}], "scale"?}` |
 | `POST /api/plan/session/lock`, `…/swap`, `…/delete` | `{"id", "locked"?}` |
 | `POST /api/plan/session/side` | `{"id"}`: suggest a side dish for a main (choose one with `session/save` and `"side_of"`) |
+| `POST /api/plan/session/extend` | `{"id"}`: +1 day, the dish also covers the next day's lunch and dinner (that dinner must be free) |
 | `GET /api/groceries?plan=N` | a plan's grocery list (default: the confirmed week we're shopping for; the next one once everything is ticked) |
 | `POST /api/groceries/add` | `{"plan", "ingredient_id" \| "text_fi"/"text_en", "amount"?, "unit"?, "list": "main" \| "extra", "shop"?, "for"?: [member ids]}` |
 | `POST /api/groceries/remove`, `…/link` | an own item: `{"id"}`, `{"id", "ingredient_id"}` |
