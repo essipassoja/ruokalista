@@ -606,6 +606,39 @@ class SideDishTest(PlannerTest):
         v = self.planner.save_session({"plan_id": plan["id"], "recipe_id": next(iter(self.sides)), "side_of": x["id"], "slots": []})
         self.check_sides(v["plan"])
 
+    def test_several_mains_and_sides_for_one_meal(self):
+        """Christmas dinner: ham, fish and a casserole, with several sides; added by hand."""
+        plan = self.plan()
+        x = next(s for s in plan["sessions"] if s["recipe"]["dish"] == "complete" and not s["side_of"] and s["slots"])
+        dinner = [x["slots"][0]]
+        fish = self.recipe("Kala", dish="complete")
+        ham = next(m for m in self.mains if m not in {s["recipe_id"] for s in plan["sessions"]})
+        v = self.planner.save_session({"plan_id": plan["id"], "recipe_id": fish, "slots": dinner})
+        v = self.planner.save_session({"plan_id": plan["id"], "recipe_id": ham, "slots": dinner, "ask_side": True})
+        mains = [s for s in v["plan"]["sessions"] if not s["side_of"] and dinner[0] in s["slots"]]
+        self.assertEqual({s["recipe_id"] for s in mains}, {x["recipe_id"], fish, ham})
+        slot = next(sl for sl in v["plan"]["slots"] if (sl["date"], sl["meal"]) == (dinner[0]["date"], dinner[0]["meal"]))
+        self.assertEqual(len(slot["sessions"]), 3)
+        # sides: two for the ham, one for the fish (a complete meal keeps a side added by hand)
+        hid = next(s["id"] for s in mains if s["recipe_id"] == ham)
+        fid = next(s["id"] for s in mains if s["recipe_id"] == fish)
+        self.planner.add_side({"id": hid})
+        v = self.planner.add_side({"id": hid})
+        v = self.planner.save_session({"plan_id": plan["id"], "recipe_id": next(iter(self.sides)), "side_of": fid, "slots": []})
+        sides = lambda v, mid: [s["recipe_id"] for s in v["plan"]["sessions"] if s["side_of"] == mid]   # noqa: E731
+        self.assertEqual(len(set(sides(v, hid))), 2)                         # not the same side twice
+        self.assertEqual(len(sides(v, fid)), 1)
+        # moving the fish to cover its leftovers too: its side still comes along
+        v = self.planner.save_session({"id": fid, "recipe_id": fish, "slots": dinner + x["slots"][1:]})
+        self.assertEqual(len(sides(v, fid)), 1)
+        self.planner.suggest(plan["id"])                                     # chosen by hand: kept
+        v = self.planner.view(plan["id"])
+        self.assertEqual((len(sides(v, hid)), len(sides(v, fid))), (2, 1))
+        # the fish changed to another complete dish: its sides were for the fish, they go
+        other = self.recipe("Kalakeitto", dish="complete")
+        v = self.planner.save_session({"id": fid, "recipe_id": other, "slots": dinner})
+        self.assertEqual(sides(v, fid), [])
+
     def test_no_side_dishes_yet(self):
         with self.store.db.tx() as c:
             c.execute("UPDATE recipes SET dish='complete' WHERE dish='side'")
@@ -616,6 +649,102 @@ class SideDishTest(PlannerTest):
         if main:
             with self.assertRaises(ValueError):
                 self.planner.add_side({"id": main["id"]})
+
+
+class TwoDayTest(PlannerTest):
+    """A dish that reheats well and keeps 2 days is cooked for two days: dinner, the next day's lunch and dinner."""
+    test_frame = test_attendance_defaults = test_suggest_follows_the_rules = None
+    test_scale_kids_and_warnings = test_extra_run_and_swap_and_lock = test_people_and_day_type = test_history = None
+    test_confirmed_week_is_locked = None
+    D = lambda d, m="dinner": {"date": d, "meal": m}   # noqa: E731
+
+    def plan(self, seed=0, **body):
+        self.planner.rng.seed(seed)
+        v = self.planner.view_for(self.START)
+        if v["plan"]:
+            self.planner.delete(v["plan"]["id"])
+        return self.planner.create({"start": self.START.isoformat(), **body})["plan"]
+
+    @staticmethod
+    def mains(plan):
+        return [x for x in plan["sessions"] if x["recipe"]["category"] == "food" and not x["side_of"] and x["slots"]]
+
+    @staticmethod
+    def dinners(x):
+        return [s["date"] for s in x["slots"] if s["meal"] == "dinner"]
+
+    def test_suggested_dishes_last_two_days(self):
+        self.many()
+        for seed in range(10):
+            with self.subTest(seed=seed):
+                plan = self.plan(seed)
+                self.assertEqual(plan["warnings"], [])                       # every meal still covered
+                two = [x for x in self.mains(plan) if len(self.dinners(x)) == 2]
+                self.assertGreaterEqual(len(two), 2)
+                for x in two:
+                    d1, d2 = self.dinners(x)
+                    self.assertEqual((date.fromisoformat(d2) - date.fromisoformat(d1)).days, 1)
+                    self.assertEqual(x["cook_date"], d1)
+                    self.assertTrue(x["recipe"]["reheats"] and x["recipe"]["keeps_days"] >= 2, x["recipe"]["name_fi"])
+                    self.assertFalse({w["code"] for w in x["warnings"]} & {"reheats", "keeps", "perishable"})
+                    self.assertIn(TwoDayTest.D(d2, "lunch"), x["slots"])     # the next day's lunch in between
+                # 7 dinners (Sat..Fri), cooked on at most 5 days instead of 7
+                self.assertLessEqual(len({x["cook_date"] for x in self.mains(plan)}), 5)
+
+    def test_one_day_when_nothing_lasts(self):
+        for i in range(10):
+            self.recipe(f"Keitto {i}", keeps_days=1)
+        plan = self.plan()
+        self.assertTrue(all(len(self.dinners(x)) == 1 for x in self.mains(plan)))
+        self.assertEqual(plan["warnings"], [])
+
+    def test_weekend_and_swap_keep_two_days(self):
+        self.many()
+        plan = self.plan(3)
+        x = next(x for x in self.mains(plan) if len(self.dinners(x)) == 2)
+        v = self.planner.swap_session({"id": x["id"]})
+        y = next(s for s in v["plan"]["sessions"] if s["id"] == x["id"])
+        self.assertNotEqual(y["recipe_id"], x["recipe_id"])
+        self.assertTrue(y["recipe"]["reheats"] and y["recipe"]["keeps_days"] >= 2)
+        # Saturday and Sunday pair up like any days
+        self.assertTrue(any(self.dinners(s) == ["2027-01-16", "2027-01-17"] for s in self.mains(plan)) or
+                        any(self.dinners(s) == ["2027-01-17", "2027-01-18"] for s in self.mains(plan)))
+
+    def test_plus_one_day(self):
+        stew = self.recipe("Pata")
+        pid = self.plan(suggest=False)["id"]
+        v = self.planner.save_session({"plan_id": pid, "recipe_id": stew, "slots": [TwoDayTest.D("2027-01-18")]})
+        sid = v["plan"]["sessions"][0]["id"]
+        x = self.planner.extend_session({"id": sid})["plan"]["sessions"][0]
+        self.assertEqual(x["slots"], [TwoDayTest.D("2027-01-18"), TwoDayTest.D("2027-01-19", "lunch"), TwoDayTest.D("2027-01-19"),
+                                      TwoDayTest.D("2027-01-20", "lunch")])            # and the lunch after, from the pot
+        self.assertEqual(x["warnings"], [])
+        self.assertGreater(x["scale"], 1.5)                                          # cooked for all of them
+        other = self.recipe("Keitto")
+        self.planner.save_session({"plan_id": pid, "recipe_id": other, "slots": [TwoDayTest.D("2027-01-20")]})
+        with self.assertRaises(ValueError):                                          # the next dinner is taken
+            self.planner.extend_session({"id": sid})
+        last = self.planner.save_session({"plan_id": pid, "recipe_id": self.recipe("Kana"), "slots": [TwoDayTest.D("2027-01-22")]})
+        lid = next(s["id"] for s in last["plan"]["sessions"] if s["cook_date"] == "2027-01-22")
+        with self.assertRaises(ValueError):                                          # no dinner after the period
+            self.planner.extend_session({"id": lid})
+
+    def test_special_food_lasts_two_days_and_trims_a_dish(self):
+        self.many()
+        moose = self.recipe("Hirvikäristys", special=True)
+        plan = self.plan(specials=[{"recipe_id": moose, "date": "2027-01-19"}])
+        m = next(x for x in plan["sessions"] if x["recipe_id"] == moose)
+        self.assertEqual(self.dinners(m), ["2027-01-19", "2027-01-20"])
+        self.assertEqual(plan["warnings"], [])
+        # added later on the second day of a suggested dish: that dish only ends a day earlier
+        elk = self.recipe("Poronkäristys", special=True)
+        x = next(x for x in self.mains(plan) if len(self.dinners(x)) == 2 and not x["locked"])
+        d2 = self.dinners(x)[1]
+        v = self.planner.add_specials({"id": plan["id"], "specials": [{"recipe_id": elk, "date": d2}]})
+        y = next(s for s in v["plan"]["sessions"] if s["id"] == x["id"])
+        self.assertEqual(self.dinners(y), self.dinners(x)[:1])
+        self.assertIn(TwoDayTest.D(d2, "lunch"), y["slots"])                         # that lunch still from it
+        self.assertEqual(v["plan"]["warnings"], [])
 
 
 class HolidayFoodTest(PlannerTest):

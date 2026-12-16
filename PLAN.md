@@ -145,6 +145,20 @@ portions. Ingredient amounts are scaled by that. The plan shows it as "cook ×1.
 - If a lunch can't be covered (e.g. after a grill dinner that doesn't reheat), the planner shows a warning on that
   lunch with choices: make more of an earlier dish, or swap a dinner.
 
+### Two-day dishes
+We'd rather not cook every day. A dish that **reheats well** and **keeps at least 2 days** is suggested for two days:
+that day's dinner, the next day's lunch and dinner, and through the leftover lunches the lunch after that. The
+week is filled dinner by dinner: when the next dinner is free (and someone eats it) the planner first looks for such a
+dish, and only if none fits the rules takes a one-day dish. Weekends pair up like any other days, so a week is
+cooked on about four days instead of seven.
+- In the planner the second dinner shows as "↺ Leftovers", like a leftover lunch; ✕ takes it away and ⇄ cooks
+  something else that day.
+- **+1 day** on a dish makes it last the next day too, when that day's dinner is free.
+- ⟳ on a two-day dish suggests another one that lasts two days.
+- Special food lasts two days the same way when the next dinner is free. Special food added later on a dish's
+  second dinner shortens that dish to one day; one added on its first dinner replaces it, and the dinner it leaves
+  free gets a new suggestion.
+
 ### Guests
 Any meal slot can have **+ guests** (adults and kids), e.g. family for Christmas dinner. They count in the amounts
 like family members.
@@ -209,8 +223,13 @@ the plan, which also gives variety.
   in the last N weeks".
 - In the planner a side shows under its main ("＋ Perunamuusi ×1.25") with its own ⟳ another side, ⇄ choose,
   ✕ remove. A main without a side shows "No side dish" with **Suggest a side** and **Choose…**.
-- Moving the main, changing which meals it covers, or giving it leftovers moves the side too. Changing the main to a
-  complete meal drops the side; deleting the main deletes it. Locked mains keep their side when suggesting again.
+- Moving the main, changing which meals it covers, or giving it leftovers moves the side too. Changing the main to
+  another dish that is a complete meal drops its sides; deleting the main deletes them. Locked mains keep their sides
+  when suggesting again.
+- **Several sides, several mains** (Christmas dinner: ham, fish and a casserole with their sides): any main, also a
+  complete meal, has **＋ Add a side dish** (chosen, or suggested: not one it already has), and any lunch or dinner
+  that has a dish has **＋ Another dish**. Each dish is scaled for everyone at that meal; set a smaller amount by hand
+  (✎) when everyone eats a bit of each.
 - The side's ingredients go on the grocery list like any dish's.
 
 ### Preferences it weighs

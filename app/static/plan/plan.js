@@ -323,14 +323,28 @@
           h("span", { class: "slbl" }, "＋ ", L.t("no_side", { inline: true })),
           !canEdit() ? null : h("span", { class: "sidebtns" },
             h("button", { type: "button", class: "small", onclick: () => call("/api/plan/session/side", { id: s.id }) }, "⟳ ", L.t("suggest_side", { inline: true })),
-            h("button", { type: "button", class: "small ghost", onclick: () => chooseSide(s) }, L.t("choose", { inline: true }), "…"))) : null),
+            h("button", { type: "button", class: "small ghost", onclick: () => chooseSide(s) }, L.t("choose", { inline: true }), "…")))
+          // any main can have (more) sides: several for a holiday dinner, or salad with a complete meal
+          : food && canEdit() ? h("button", { type: "button", class: "small ghost addside", onclick: () => addSide(s) }, "＋ ", L.t("add_side", { inline: true })) : null),
       !canEdit() ? null : h("div", { class: "sbtns" },
         h("button", { type: "button", class: "icon ghost small" + (s.locked ? " on" : ""), title: L.both(s.locked ? "unlock" : "lock"),
           "aria-pressed": String(s.locked), onclick: () => call("/api/plan/session/lock", { id: s.id, locked: !s.locked }) }, s.locked ? "🔒" : "🔓"),
         food ? h("button", { type: "button", class: "icon ghost small", title: L.both("swap"), onclick: () => call("/api/plan/session/swap", { id: s.id }) }, "⟳") : null,
+        food && nextDinnerFree(s) ? h("button", { type: "button", class: "ghost small", title: L.both("extend_day_hint"),
+          onclick: () => call("/api/plan/session/extend", { id: s.id }) }, L.t("extend_day", { inline: true })) : null,
         h("button", { type: "button", class: "icon ghost small", title: L.both("change_meal"), onclick: () => changeSession(s) }, "⇄"),
         h("button", { type: "button", class: "icon ghost small", title: L.both("edit_meal"), onclick: () => editSession(s) }, "✎"),
         h("button", { type: "button", class: "icon ghost small danger", title: L.both("remove_meal"), onclick: () => call("/api/plan/session/delete", { id: s.id }) }, "✕")));
+  }
+
+  /** The dinner after a dish's last dinner, if it's in this period and nothing is on it: "+1 day" can take it. */
+  function nextDinnerFree(s) {
+    const dinners = s.slots.filter((x) => x.meal === "dinner").map((x) => x.date).sort();
+    if (!dinners.length) return false;
+    const i = D.frame.days.findIndex((d) => d.date === dinners[dinners.length - 1]);
+    const nxt = i >= 0 ? D.frame.days[i + 1] : null;
+    const slot = nxt && D.plan.slots.find((x) => x.date === nxt.date && x.meal === "dinner");
+    return Boolean(slot && !slot.sessions.length);
   }
 
   /** A side dish under its main: what it is, how much, and its own buttons. */
@@ -354,6 +368,9 @@
     let body;
     if (sess.length) {
       body = sess.map((s) => sessionView(s, slot));
+      // several dishes for one meal: ham, fish and a casserole for Christmas dinner
+      if (canEdit() && slot.meal !== "breakfast") body.push(h("button", { type: "button", class: "small ghost adddish",
+        onclick: () => chooseFor(slot) }, "＋ ", L.t("add_dish", { inline: true })));
     } else if (slot.from_last_week) {
       body = h("p", { class: "muted gap" }, "↺ ", L.t("from_last_week", { inline: true }));
     } else if (!slot.people && slot.meal !== "breakfast") {
@@ -493,6 +510,18 @@
     const first = main.slots[0];
     const id = await pickRecipe({ categories: ["food"], session: main.id, date: first?.date, meal: first?.meal, filter: isSide });
     if (id) call("/api/plan/session/save", { plan_id: D.plan.id, recipe_id: id, side_of: main.id, slots: [] });
+  }
+
+  /** One more side dish for a main, chosen or suggested. */
+  async function addSide(main) {
+    const first = main.slots[0];
+    const has = new Set(D.plan.sessions.filter((x) => x.side_of === main.id).map((x) => x.recipe_id));
+    const id = await pickRecipe({ categories: ["food"], session: main.id, date: first?.date, meal: first?.meal,
+      filter: (r) => isSide(r) && !has.has(r.id),
+      title: h("span", {}, L.t("add_side"), h("small", { class: "muted" }, " · ", recipeName(main.recipe, { inline: true }))),
+      suggestLabel: L.t("suggest_side", { inline: true }) });
+    if (id === "suggest") call("/api/plan/session/side", { id: main.id });
+    else if (id) call("/api/plan/session/save", { plan_id: D.plan.id, recipe_id: id, side_of: main.id, slots: [] });
   }
 
   /** A lunch of leftovers gets its own dish instead. */
