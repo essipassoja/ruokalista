@@ -394,6 +394,7 @@
           // any main can have (more) sides: several for a holiday dinner, or salad with a complete meal
           : food && canEdit() ? h("button", { type: "button", class: "small ghost addside", onclick: () => addSide(s) }, "＋ ", L.t("add_side", { inline: true })) : null),
       !canEdit() ? null : h("div", { class: "sbtns" },
+        ...(food ? moveArrows(s) : []),
         h("button", { type: "button", class: "icon ghost small" + (s.locked ? " on" : ""), title: L.both(s.locked ? "unlock" : "lock"),
           "aria-pressed": String(s.locked), onclick: () => call("/api/plan/session/lock", { id: s.id, locked: !s.locked }) }, s.locked ? "🔒" : "🔓"),
         food ? h("button", { type: "button", class: "icon ghost small", title: L.both("swap"), onclick: () => call("/api/plan/session/swap", { id: s.id }) }, "⟳") : null,
@@ -451,22 +452,27 @@
         canEdit() && slot.meal === "lunch" ? leftoverMenu(slot) : null);
     }
     return h("div", { class: "slot " + slot.meal + (sess.length ? "" : " empty") },
-      h("div", { class: "meal" }, mealName(slot.meal, false), h("small", {}, info.join(" · ")), moveArrows(slot)),
+      h("div", { class: "meal" }, mealName(slot.meal, false), h("small", {}, info.join(" · "))),
       h("div", { class: "content" }, body));
   }
 
-  /** ↑ / ↓: the meal's food swaps places with the meal before or after it (cook the dinner's dish for lunch). */
-  function moveArrows(slot) {
-    if (!canEdit() || slot.meal === "breakfast") return null;
+  /** ↑ / ↓ on a dish: cooked one meal earlier or later; its leftovers stay where they are. Off where there's no
+   *  meal to go to, or another dish is cooked there. */
+  function moveArrows(s) {
+    const first = s.slots[0];
+    if (!first || first.meal === "breakfast" || s.side_of) return [];
     const order = D.plan.slots.filter((x) => x.meal !== "breakfast");
-    const i = order.findIndex((x) => x.date === slot.date && x.meal === slot.meal);
+    const i = order.findIndex((x) => x.date === first.date && x.meal === first.meal);
     const arrow = (dir, sign, key) => {
-      const other = order[i + dir];
-      const can = other && (slot.sessions.length || other.sessions.length);
-      return h("button", { type: "button", class: "icon ghost small", disabled: !can, title: L.both(key), "aria-label": L.both(key),
-        onclick: () => call("/api/plan/move", { plan_id: D.plan.id, date: slot.date, meal: slot.meal, dir }) }, sign);
+      const to = order[i + dir];
+      const taken = to && to.sessions.some((id) => {
+        const o = sessionById(id);
+        return o && o.id !== s.id && !o.side_of && o.slots[0]?.date === to.date && o.slots[0]?.meal === to.meal;
+      });
+      return h("button", { type: "button", class: "icon ghost small", disabled: i < 0 || !to || taken, title: L.both(key),
+        "aria-label": L.both(key), onclick: () => call("/api/plan/session/move", { id: s.id, dir }) }, sign);
     };
-    return h("span", { class: "movebtns" }, arrow(-1, "↑", "move_meal_up"), arrow(1, "↓", "move_meal_down"));
+    return [arrow(-1, "↑", "move_cook_up"), arrow(1, "↓", "move_cook_down")];
   }
 
   // earlier dinners whose leftovers could cover a lunch

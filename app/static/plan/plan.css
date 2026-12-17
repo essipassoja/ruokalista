@@ -63,10 +63,7 @@
 .slot { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
 .slot .meal { font-weight: 650; font-size: 14px; color: var(--text-2); display: grid; align-content: start; }
 .slot .meal small { font-weight: 400; color: var(--muted); font-size: 12px; }
-/* ↑ ↓: swap the food with the meal before or after */
-.slot .movebtns { display: flex; gap: 2px; margin-top: 4px; }
-.slot .movebtns button { min-height: 32px; min-width: 32px; padding: 0; color: var(--text-2); }
-.slot .movebtns button:disabled { opacity: .25; }
+.sbtns button:disabled { opacity: .25; }
 .slot .content { display: grid; gap: 6px; min-width: 0; }
 .slot.breakfast .meal { color: var(--fav); }
 
@@ -78,6 +75,10 @@
 .sess.left .sname a { color: var(--text-2); }
 .sess.left .lbl { color: var(--muted); }
 .sbtns { display: flex; gap: 0; flex: none; }
+/* the dish's name keeps room for itself: when the buttons don't fit beside it, they go on a row of their own */
+.sess.cook { flex-wrap: wrap; }
+.sess.cook .sname { flex: 1 1 170px; }
+.sess.cook .sbtns { flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
 .sbtns button.small.icon { min-width: 34px; min-height: 34px; }
 .sess.locked .sname > a::after { content: ""; }
 .gap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); margin: 0; font-size: 14.5px; }
@@ -118,7 +119,6 @@ dialog.picker form { max-height: calc(90vh - 40px); grid-template-rows: auto aut
   .day { padding: 12px 12px; }
   .slot { grid-template-columns: 1fr; gap: 6px; }
   .slot .meal { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
-  .slot .movebtns { margin: 0 0 0 auto; align-self: center; }
   .sess.cook { flex-wrap: wrap; }
   .sess.cook .sbtns { flex-basis: 100%; justify-content: flex-end; margin-top: -4px; }
 }
