@@ -308,6 +308,10 @@ on a Sunday.
   fits), ⟳ swaps it for a new suggestion, and a lunch of leftovers can get a dish of its own instead
 - **Lock** sessions we like and suggest the rest again
 - Move a session to another day; change which slots it covers (one or more days of leftovers)
+- **↑ / ↓** on a meal swap its food with the meal before or after it (lunch and dinner in order, across days):
+  the dinner's dish cooked for lunch, and the lunch's leftovers eaten at dinner. Every dish on either meal moves to
+  the other; a dish on both stays. A dish cooked on the meal it leaves is cooked on its new first meal. Moved dishes
+  are locked, sides follow their main, and broken rules show as warnings.
 - Change a day's type
 - **+ Add baking**: on a chosen day or "sometime this week"
 - **+ Add drink**: e.g. smoothies or glögi, on a chosen day or "sometime this week"

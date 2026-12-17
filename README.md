@@ -39,7 +39,8 @@ gets learned along the way. The design and the rules behind it are in [PLAN.md](
   lunch and dinner, and the lunch after), so there's a cooking day only every other day; amounts are scaled to who eats ("cook ×1.25"). Mains that need a side dish (meatballs, chicken marinades…) get one, with variety; a side is never a
   meal on its own and follows its main (same day, same meals, leftovers). Every dish can be changed (⇄ choose another, ⟳ another suggestion,
   a leftover lunch can get its own dish, **+1 day** makes a dish last the next day too, **＋ Another dish** and
-  **＋ Add a side dish** for a holiday dinner with several mains and sides); lock, move, change which meals a dish
+  **＋ Add a side dish** for a holiday dinner with several mains and sides); **↑ / ↓** swap a meal's food with the
+  meal before or after it (cook the dinner's dish for lunch); lock, move, change which meals a dish
   covers, switch a day between weekday and weekend, add breakfasts, baking, drinks and preserving, and confirm the
   week. A confirmed week is read-only in the planner: *Undo confirm* brings the editing back. Fresh food cooked late in the week goes on an **extra run** list. Gaps and broken rules are shown, not hidden.
 
@@ -221,6 +222,7 @@ All JSON. Changes are `POST` with `Content-Type: application/json`.
 | `POST /api/plan/session/lock`, `…/swap`, `…/delete` | `{"id", "locked"?}` |
 | `POST /api/plan/session/side` | `{"id"}`: suggest a side dish for a main (choose one with `session/save` and `"side_of"`) |
 | `POST /api/plan/carry` | `{"id", "sessions": [ids]}`: last week's uncooked dishes (`carry_options` in the plan) onto this week; `create` takes them as `"carry"` |
+| `POST /api/plan/move` | `{"plan_id", "date", "meal", "dir": -1 \| 1}`: the meal's food swaps places with the meal before or after it |
 | `POST /api/plan/session/extend` | `{"id"}`: +1 day, the dish also covers the next day's lunch and dinner (that dinner must be free) |
 | `GET /api/groceries?plan=N` | a plan's grocery list (default: the confirmed week we're shopping for; the next one once everything is ticked) |
 | `POST /api/groceries/add` | `{"plan", "ingredient_id" \| "text_fi"/"text_en", "amount"?, "unit"?, "list": "main" \| "extra", "shop"?, "for"?: [member ids], "note"?: "AA"}` |

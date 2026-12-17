@@ -451,8 +451,22 @@
         canEdit() && slot.meal === "lunch" ? leftoverMenu(slot) : null);
     }
     return h("div", { class: "slot " + slot.meal + (sess.length ? "" : " empty") },
-      h("div", { class: "meal" }, mealName(slot.meal, false), h("small", {}, info.join(" · "))),
+      h("div", { class: "meal" }, mealName(slot.meal, false), h("small", {}, info.join(" · ")), moveArrows(slot)),
       h("div", { class: "content" }, body));
+  }
+
+  /** ↑ / ↓: the meal's food swaps places with the meal before or after it (cook the dinner's dish for lunch). */
+  function moveArrows(slot) {
+    if (!canEdit() || slot.meal === "breakfast") return null;
+    const order = D.plan.slots.filter((x) => x.meal !== "breakfast");
+    const i = order.findIndex((x) => x.date === slot.date && x.meal === slot.meal);
+    const arrow = (dir, sign, key) => {
+      const other = order[i + dir];
+      const can = other && (slot.sessions.length || other.sessions.length);
+      return h("button", { type: "button", class: "icon ghost small", disabled: !can, title: L.both(key), "aria-label": L.both(key),
+        onclick: () => call("/api/plan/move", { plan_id: D.plan.id, date: slot.date, meal: slot.meal, dir }) }, sign);
+    };
+    return h("span", { class: "movebtns" }, arrow(-1, "↑", "move_meal_up"), arrow(1, "↓", "move_meal_down"));
   }
 
   // earlier dinners whose leftovers could cover a lunch
