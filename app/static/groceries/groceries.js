@@ -111,6 +111,7 @@
         onclick: () => tick(ln, !ln.ticked) },
         h("span", { class: "box", "aria-hidden": "true" }, ln.ticked ? "✓" : ""),
         h("span", { class: "lname" }, L.bi(ln.fi, ln.en),
+          ln.notes?.length ? h("small", { class: "lnote" }, ln.notes.join(" · ")) : null,
           ln.for.length ? h("small", { class: "for" }, "→\u00a0", ln.for.join(", ")) : null,
           ln.recipes.length ? h("small", { class: "from" }, ln.recipes.map(nameOf).join(", ")) : null,
           ln.was ? h("small", { class: "was" }, L.tt("more_needed"), ": ", amountsText(ln.was), " → ", amountsText(ln.amounts)) : null),
@@ -130,6 +131,7 @@
       const shop = shopById(x.shop);
       return h("li", { class: "line nextline" },
         h("span", { class: "lname" }, L.bi(x.fi, x.en),
+          x.note ? h("small", { class: "lnote" }, x.note) : null,
           x.for.length ? h("small", { class: "for" }, "→\u00a0", x.for.join(", ")) : null,
           shop && !shop.main ? h("small", { class: "muted" }, "🏪 ", L.text(shop.name_fi, shop.name_en)) : null),
         h("span", { class: "amt" }, amount(x)),
@@ -212,6 +214,17 @@
       h("summary", {}, h("strong", {}, L.t("check_pantry", { inline: true })), h("span", { class: "muted" }, ` ${left}/${lines.length}`)),
       h("p", { class: "hint" }, L.t("check_pantry_hint")),
       h("ul", { class: "lines" }, lines.sort((a, b) => nameOf(a).localeCompare(nameOf(b), L.main)).map(lineView)));
+  }
+
+  /** Butter or margarine: the options in the week's recipes, to change what's on the list. Folded, as they were
+   *  chosen when the week was confirmed; kept open while the list is read again. */
+  let choicesOpen = false;
+  function choicesPanel() {
+    if (!D.choices?.length) return null;
+    return h("details", { class: "panel choicepanel", open: choicesOpen, ontoggle: (e) => { choicesOpen = e.target.open; } },
+      h("summary", {}, h("strong", {}, L.t("choose_options", { inline: true })), h("span", { class: "muted" }, ` ${D.choices.length}`)),
+      h("p", { class: "hint" }, L.t("choose_options_hint")),
+      choicesView(V, D.choices, D.plan.id, (v) => take({ ...D, ...v })));
   }
 
   async function tick(ln, on) {
@@ -322,6 +335,7 @@
       const show = (s) => shopFilter === "all" || Number(shopFilter) === s.id;
       parts.push(shopChips());
       if (show(main)) {
+        parts.push(choicesPanel());
         parts.push(listPanel("main", shopName(main, { inline: true }), D.plan.shop_date, null, main));
         parts.push(listPanel("extra", L.t("extra_run", { inline: true }), D.extra_run, L.t("extra_run_hint")));
       }
@@ -368,6 +382,8 @@
             try { regs = (await api.post("/api/regulars/delete", { id: r.id })).regulars; } catch (e) { toast(e.message, true); }
             draw();
           } }, "✕"),
+          h("input", { type: "text", class: "rnote", maxlength: 120, value: r.note || "", placeholder: L.both("item_note"),
+            "aria-label": L.both("item_note"), onchange: (e) => save(r, { note: e.target.value.trim() }) }),
           who);
       }) : [h("p", { class: "muted" }, L.t("no_regulars"))]));
     }

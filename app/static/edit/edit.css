@@ -40,9 +40,15 @@
 .irow .notes input { font-size: 14px; }
 .rowbtns { display: flex; gap: 2px; }
 .rowbtns button { min-height: 40px; min-width: 34px; }
+/* "or the line above": a small toggle before the name; an "or" line is set in under the one it replaces */
+.pickcell { display: flex; gap: 6px; align-items: start; min-width: 0; }
+.pickcell > .picker { flex: 1; min-width: 0; }
+.orbtn { flex: none; min-height: 40px; padding: 2px 8px; color: var(--muted); }
+.orbtn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); font-weight: 650; }
+.irow.alt { margin-top: -8px; padding-left: 14px; border-left: 3px solid var(--accent-soft); }
 @media (max-width: 820px) {
   .irow { grid-template-columns: 1fr auto; }
-  .irow > .picker { grid-column: 1 / -1; }
+  .irow > .pickcell { grid-column: 1 / -1; }
   .irow .notes { grid-column: 1 / -1; grid-row: 3; }
   .irow.heading { grid-template-columns: 1fr; }
 }

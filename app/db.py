@@ -283,6 +283,21 @@ MIGRATIONS = [
     ALTER TABLE sessions ADD COLUMN carried_from INTEGER REFERENCES sessions(id) ON DELETE SET NULL;
     CREATE INDEX sessions_carried ON sessions(carried_from);
     """,
+    # 15: details on what we add to the list ("AA, 1.5 V" for batteries), and ingredients that can replace the
+    #     one above them in a recipe (butter or margarine). Which one we buy is chosen per week's list:
+    #     grocery_choices holds the chosen one of each such group; a group without a row gets its first line.
+    """
+    ALTER TABLE grocery_items ADD COLUMN note TEXT NOT NULL DEFAULT '';
+    ALTER TABLE next_items ADD COLUMN note TEXT NOT NULL DEFAULT '';
+    ALTER TABLE regular_items ADD COLUMN note TEXT NOT NULL DEFAULT '';
+    ALTER TABLE recipe_items ADD COLUMN alt INTEGER NOT NULL DEFAULT 0;     -- or the ingredient line above it
+    CREATE TABLE grocery_choices (
+        plan_id       INTEGER NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
+        recipe_id     INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+        ingredient_id INTEGER NOT NULL REFERENCES ingredients(id) ON DELETE CASCADE,
+        PRIMARY KEY (plan_id, recipe_id, ingredient_id)
+    );
+    """,
 ]
 
 

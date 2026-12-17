@@ -341,6 +341,23 @@ function itemSearch({ sources, onPick, placeholder = "search_items" }) {
 
 // ---------------- adding things to the grocery list ----------------
 const EVERY = ["week", "2weeks", "month", "2months", "3months", "ask"];
+
+/** "Which one to buy?": the week's recipes that give a choice (butter or margarine), one button per option.
+ *  A tap saves it at once; onDone gets the grocery list as it is after the change. */
+function choicesView(V, choices, planId, onDone) {
+  const amount = (o) => o.amount != null ? `${L.num(o.amount)} ${unitText(V, o.unit)}`.trim() : "";
+  return h("div", { class: "choices" }, choices.map((r) => h("div", { class: "choice" },
+    h("div", { class: "cname" }, L.bi(r.fi, r.en, { inline: true })),
+    r.groups.map((g) => h("div", { class: "seg", role: "radiogroup", "aria-label": L.text(r.fi, r.en) }, g.options.map((o, i) => {
+      const on = o.ingredient_id === g.chosen;
+      return h("button", { type: "button", role: "radio", "aria-checked": String(on), class: on ? "on" : "", onclick: async () => {
+        if (on) return;
+        try { onDone(await api.post("/api/groceries/choose", { plan: planId, recipe: r.recipe_id, ingredient: o.ingredient_id })); }
+        catch (e) { toast(e.message, true); }
+      } }, i ? h("span", { class: "or" }, L.tt("or"), " ") : null, L.bi(o.name_fi, o.name_en, { inline: true }),
+      amount(o) ? h("small", {}, " ", amount(o)) : null);
+    }))))));
+}
 /** The Add window: a search, regular items, what we usually buy about now, and everyday things by shop,
  *  with the amount, the shop and who each is for. One tap puts it all on the list. planId can also be
  *  the first day of an added week, which has no plan yet. Resolves with the new list, or null when skipped.
@@ -367,7 +384,7 @@ async function moreDialog(planId, { afterConfirm = false, editRegulars = null } 
   const keyOf = (x) => x.ingredient_id ? "i" + x.ingredient_id : "t" + fold(x.text_fi || x.text_en);
   const pickedFrom = (x) => ({ ingredient_id: x.ingredient_id || null, text_fi: x.text_fi || "", text_en: x.text_en || "",
     amount: x.amount ?? null, unit: x.unit || byId[x.ingredient_id]?.buy_unit || "kpl", where: x.where || "",
-    per_person: !!x.per_person, for: [...(x.for || [])] });
+    per_person: !!x.per_person, for: [...(x.for || [])], note: x.note || "" });
   if (afterConfirm) for (const u of data.usual) if (u.due) picked.set(keyOf(u), pickedFrom(u));
 
   return new Promise((resolve) => {
@@ -417,6 +434,10 @@ async function moreDialog(planId, { afterConfirm = false, editRegulars = null } 
           V.units.map((u) => h("option", { value: u.key, selected: u.key === x.unit }, u.key === "" ? "–" : unitText(V, u.key)))),
         whereSelect(x),
         x.ingredient_id ? null : h("button", { type: "button", class: "small ghost", onclick: () => toDictionary(x) }, L.t("to_dictionary", { inline: true }))),
+      // what kind exactly: "AA" batteries
+      h("input", { type: "text", class: "inote", maxlength: 120, placeholder: L.both("item_note"), "aria-label": L.both("item_note"),
+        value: x.note || "", oninput: (e) => { x.note = e.target.value; },
+        onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } } }),
       whoRow(x));
 
     function chosenPart() {
@@ -447,7 +468,7 @@ async function moreDialog(planId, { afterConfirm = false, editRegulars = null } 
               else if (e.target.checked) regOn.add(r.id); else regOn.delete(r.id);
             } }),
             h("span", {}, L.bi(r.text_fi, r.text_en, { inline: true }),
-              h("small", {}, [amountText(r.amount, r.unit), L.tt("every_" + r.every), r.due ? L.tt("due") : "",
+              h("small", {}, [r.note, amountText(r.amount, r.unit), L.tt("every_" + r.every), r.due ? L.tt("due") : "",
                 r.on_list && !r.added ? L.tt("already_on_list") : "",
                 r.for?.length ? "→ " + r.for.map((id) => members.find((m) => m.id === id)?.name).filter(Boolean).join(", ") : ""]
                 .filter(Boolean).join(" · "))));
@@ -490,10 +511,17 @@ async function moreDialog(planId, { afterConfirm = false, editRegulars = null } 
     }
     const fromDictionary = (g) => ({ ingredient_id: g.id, text_fi: g.name_fi, text_en: g.name_en, per_person: g.per_person });
 
+    /** Butter or margarine: the recipes' options, chosen first when the list is made. */
+    function choicesPart() {
+      if (!afterConfirm || !data.choices?.length) return [];
+      return [h("h3", {}, L.t("choose_options")), h("p", { class: "hint" }, L.t("choose_options_hint")),
+        choicesView(V, data.choices, planId, (v) => { data.choices = v.choices; draw(); })];
+    }
+
     function draw() {
       const already = data.own.length ? h("p", { class: "hint" }, L.t("already_on_list", { inline: true }), ": ",
         data.own.map((x) => L.text(x.fi, x.en)).join(", ")) : null;
-      const parts = afterConfirm ? [already, ...regularsPart(), ...usualPart(), ...chosenPart(), ...everydayPart()]
+      const parts = afterConfirm ? [...choicesPart(), already, ...regularsPart(), ...usualPart(), ...chosenPart(), ...everydayPart()]
         : [...chosenPart(), already, ...regularsPart(), ...usualPart(), ...everydayPart()];
       body.replaceChildren(...parts.filter(Boolean));
     }
@@ -518,7 +546,7 @@ async function moreDialog(planId, { afterConfirm = false, editRegulars = null } 
       e.preventDefault();
       const items = [...picked.values()].map((x) => ({
         ingredient_id: x.ingredient_id, text_fi: x.text_fi, text_en: x.text_en,
-        amount: x.amount, unit: x.amount != null ? x.unit : "", for: x.for,
+        amount: x.amount, unit: x.amount != null ? x.unit : "", for: x.for, note: (x.note || "").trim(),
         list: x.where === "extra" ? "extra" : "main", shop: Number(x.where) || null }));
       const btn = dlg.querySelector(".actions .primary");
       btn.disabled = true;                  // a second tap would add everything twice

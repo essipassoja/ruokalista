@@ -55,6 +55,8 @@ for none. Convert cups, ounces, pounds and Fahrenheit to metric.
 pick a near match: give your own short basic name in both languages and add "section", one of: {sections}.
 - How it's cut or prepared goes in note_fi / note_en, not in the name. A part of the recipe (sauce, topping) starts \
 with a heading line, as in the example.
+- An ingredient that can be used instead of the one before it ("butter or margarine") is its own line right after \
+it, with "or": true, and its own amount if the recipe gives one.
 - One thing to do per step, in short sentences, with no step numbers.
 - category: {choices(vocab.CATEGORIES)}
 - dish: {choices(vocab.DISHES)}
@@ -130,7 +132,8 @@ def draft(text, ingredients: list[dict]) -> dict:
         unit = _str(x, "unit")
         unit = unit if unit in vocab.UNIT else UNIT_WORDS.get(unit.lower(), "")
         it = {"ingredient_id": g["id"] if g else None, "amount": _num(x.get("amount"), 0, 100000), "unit": unit,
-              "note_fi": _str(x, "note_fi"), "note_en": _str(x, "note_en"), "search": fi or en}
+              "note_fi": _str(x, "note_fi"), "note_en": _str(x, "note_en"), "search": fi or en,
+              "alt": x.get("or") is True and bool(items) and not items[-1].get("heading")}
         if not g:
             unmatched += 1
             section = _str(x, "section")

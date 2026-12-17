@@ -54,7 +54,7 @@ Same as [sahkovahti](https://github.com/essipassoja/sahkovahti):
 | Holiday | optional: one or more holidays it belongs to (Joulu / Christmas, Pääsiäinen / Easter, …), and **always** or **sometimes** for each, see 6 |
 | Prep + cooking time, favourite, notes, source URL | |
 | Photos | only our own, see "Photos" below |
-| Ingredients | ingredient from the dictionary + amount + unit + optional note ("finely chopped") |
+| Ingredients | ingredient from the dictionary + amount + unit + optional note ("finely chopped"); a line can be marked **or the line above** (butter *or* margarine), see 7 |
 | Steps | numbered, FI + EN |
 
 **Perishable** is not set by hand on the recipe: a recipe is perishable when any of its ingredients is.
@@ -333,6 +333,17 @@ on a Sunday.
   languages** (see below), regular items and editing them, usual and everyday things. Nothing is ticked beforehand there.
 - Both of us can tick items off at the same time; the open list refreshes every few seconds
 - Changes after confirming (swapping a dish) update the list but keep ticks on items still needed
+- Anything we add can have **details**, one free text as typed (batteries: "AA", milk: "lactose-free"), shown under
+  its name on the line. Regular items keep theirs. Added again with other details, both are kept ("AA, AAA").
+
+### Which one to buy? (or-lines in recipes)
+Recipes often say "butter or margarine". In the recipe an ingredient line can be marked **or the line above**; a
+line and the or-lines under it are one group (a heading ends a group).
+- Only one of a group goes on the list: the recipe's first line, until another is chosen.
+- The choice is made for each week's list, per recipe: first in **What else?** when the week is confirmed
+  ("Which one to buy?"), and later in a folded box at the top of the list. A tap saves it.
+- The same ingredient elsewhere in the recipe, outside the group, is still bought (the topping's butter).
+- Older recipes say this in the note ("tai margariinia"); the note stays as it is until the recipe is edited.
 
 ### Add new week: collecting things before the week is planned
 - **Add new week** is shown only on the newest week's list. It adds the week after it and opens it; the button is then

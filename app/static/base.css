@@ -169,6 +169,15 @@ dialog.moredlg form { max-height: calc(92vh - 40px); overflow: auto; }
 .chosen .how select { width: auto; max-width: 126px; }
 .chosen .how button { text-align: left; padding-left: 4px; }
 .chosen .cname { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: break-word; }
+.chosen .inote { width: 100%; font-size: 14px; }
+/* butter or margarine: which one to buy */
+.choices { display: grid; gap: 10px; }
+.choice { display: grid; gap: 6px; }
+.choice .cname { font-weight: 600; font-size: 14.5px; }
+.choice .seg { width: fit-content; max-width: 100%; }
+.choice .seg button { min-height: 38px; padding: 4px 12px; text-align: left; }
+.choice .seg .or { color: var(--muted); font-weight: 400; }
+.choice .seg small { color: var(--muted); font-weight: 400; }
 
 /* the "+ New …" button in a page header: just a round + on phones, so it fits beside the title */
 .top > .row { flex-wrap: nowrap; flex: none; }

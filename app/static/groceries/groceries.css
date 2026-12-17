@@ -70,5 +70,9 @@ dialog.wide { width: min(680px, 96vw); }
 .line .for { display: block; color: var(--accent-strong); font-size: 13px; font-weight: 600; }
 .line .shopsel { max-width: 130px; font-size: 13px; padding: 3px 6px; flex: none; }
 .reg-row.haswho .whos { grid-column: 1 / -1; }
+.reg-row .rnote { grid-column: 1 / -1; font-size: 14px; }
+.line .lnote, .nextline .lnote { display: block; font-size: 13.5px; font-weight: 500; color: var(--text-2); overflow-wrap: anywhere; }
+.choicepanel summary { cursor: pointer; padding: 2px 0; }
+.choicepanel .choices { margin-top: 8px; }
 .line .shopsel { border-color: transparent; background: transparent; color: var(--muted); max-width: 112px; }
 .line .shopsel:hover, .line .shopsel:focus { border-color: var(--border); color: var(--text); }
