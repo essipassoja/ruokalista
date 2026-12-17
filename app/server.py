@@ -293,6 +293,9 @@ class App:
     def grocery_shop(self, _q, body):
         return self.groceries.set_shop(body)
 
+    def grocery_choose(self, _q, body):
+        return self.groceries.choose(body)
+
     def regulars(self, _q):
         return self.groceries.regulars()
 
@@ -324,7 +327,7 @@ class App:
         "/api/groceries/next/add": "next_add", "/api/groceries/next/more": "next_more", "/api/groceries/next/remove": "next_remove",
         "/api/groceries/next/link": "next_link", "/api/groceries/next/move": "next_move",
         "/api/groceries/tick": "grocery_tick", "/api/groceries/untick": "grocery_untick",
-        "/api/groceries/order": "grocery_order", "/api/groceries/more": "grocery_add_more", "/api/groceries/shop": "grocery_shop", "/api/groceries/regulars/set": "plan_set_regulars",
+        "/api/groceries/order": "grocery_order", "/api/groceries/more": "grocery_add_more", "/api/groceries/shop": "grocery_shop", "/api/groceries/choose": "grocery_choose", "/api/groceries/regulars/set": "plan_set_regulars",
         "/api/regulars/save": "regular_save", "/api/regulars/delete": "regular_delete",
         "/api/timers/start": "timer_start", "/api/timers/dismiss": "timer_dismiss", "/api/timers/test": "timer_test",
     }

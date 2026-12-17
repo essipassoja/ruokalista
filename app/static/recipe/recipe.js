@@ -146,10 +146,11 @@
         saveTicks(); renderItems($("items")); renderItems($("cookItems"));
       } });
       const amt = [amountText(it.amount == null ? null : it.amount * f, scaled), it.unit ? unitText(V, it.unit) : ""].filter(Boolean).join(" ");
-      return h("li", { class: "item" + (done ? " done" : "") },
+      return h("li", { class: "item" + (done ? " done" : "") + (it.alt ? " alt" : "") },
         h("label", {}, box,
           h("span", { class: "amt" }, amt),
           h("span", { class: "what" },
+            it.alt ? h("span", { class: "or" }, L.t("or", { inline: true })) : null,
             L.bi(it.name_fi, it.name_en),
             it.note_fi || it.note_en ? L.bi(it.note_fi, it.note_en, { cls: "note" }) : null),
           it.perishable ? h("span", { class: "fresh", title: L.both("perishable") }, "⏳") : null));

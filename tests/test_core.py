@@ -1412,10 +1412,77 @@ class GroceryTest(PlannerTest):
         with self.assertRaises(ValueError):
             self.g.set_order({"order": ["nope"]})
 
+    def test_details_on_items(self):
+        from unittest import mock
+        from app.groceries import join_notes
+        self.assertEqual((join_notes("", "AA"), join_notes("AA", "AAA"), join_notes("AA, AAA", "aa"), join_notes("AA", "")),
+                         ("AA", "AA, AAA", "AA, AAA", "AA"))
+        pid = self.planner.create({"start": self.START.isoformat(), "suggest": False})["plan"]["id"]
+        self.planner.set_status({"id": pid, "confirmed": True})
+        # batteries, of two kinds: one line, both details on it
+        self.g.add({"plan": pid, "text_fi": "Paristot", "amount": 4, "unit": "kpl", "note": " AA "})
+        v = self.g.add({"plan": pid, "text_fi": "Paristot", "amount": 2, "unit": "kpl", "note": "AAA"})
+        ln = next(x for x in v["lines"] if x["fi"] == "Paristot")
+        self.assertEqual((ln["notes"], [x["note"] for x in ln["items"]], ln["amounts"]), (["AA", "AAA"], ["AA", "AAA"], [{"amount": 6, "unit": "kpl"}]))
+        with self.assertRaisesRegex(ValueError, "at most"):
+            self.g.add({"plan": pid, "text_fi": "Paristot", "note": "x" * 121})
+        # a regular item keeps its details, and they go on the list with it
+        reg = self.g.save_regular({"ingredient_id": self.milk, "amount": 2, "unit": "l", "every": "week", "note": "laktoositon"})["regulars"][0]
+        self.assertEqual(reg["note"], "laktoositon")
+        v = self.g.set_regulars({"plan": pid, "ids": [reg["id"]]})
+        self.assertEqual(self.line(v, "Milk")["notes"], ["laktoositon"])
+        # collected on a week without a menu: added again with other details, then onto the week's list
+        with mock.patch.object(self.settings, "today", return_value=date(2027, 1, 11)):
+            self.planner.set_status({"id": pid, "confirmed": False})
+            self.planner.delete(pid)
+            self.g.week_add({"start": "2027-01-09"})
+            self.g.week_add({"start": "2027-01-16"})
+            self.g.next_add({"week": "2027-01-16", "text_fi": "Paristot", "note": "AA"})
+            v = self.g.next_add({"week": "2027-01-16", "text_fi": "paristot", "note": "9 V"})
+            self.assertEqual(v["weeks"][1]["items"][0]["note"], "AA, 9 V")
+            pid = self.planner.create({"start": "2027-01-16", "suggest": False})["plan"]["id"]
+            self.planner.set_status({"id": pid, "confirmed": True})
+            self.g.week_confirmed(pid)
+            ln = next(x for x in self.g.view(pid)["lines"] if x["fi"] == "Paristot")
+            self.assertEqual(ln["notes"], ["AA, 9 V"])
+
+    def test_or_ingredients(self):
+        new = lambda fi, en: self.store.save_ingredient({"name_fi": fi, "name_en": en})["id"]    # noqa: E731
+        butter, marg, oil = new("Testivoi", "T butter"), new("Testimargariini", "T margarine"), new("Testiöljy", "T oil")
+        cake = self.store.save_recipe({"name_fi": "Kakku", "category": "baked", "portions": 8, "keeps_days": 3, "items": [
+            {"ingredient_id": butter, "amount": 200, "unit": "g", "alt": True},      # nothing above it: not an "or"
+            {"ingredient_id": marg, "amount": 200, "unit": "g", "alt": True},
+            {"ingredient_id": oil, "amount": 1, "unit": "dl", "alt": True},          # butter, margarine or oil
+            {"heading": True, "note_fi": "Pinnalle"},
+            {"ingredient_id": self.milk, "amount": 1, "unit": "dl", "alt": True},    # after a heading: not an "or"
+            {"ingredient_id": self.rice, "amount": 1, "unit": "dl"}]})
+        self.assertEqual([it["alt"] for it in cake["items"]], [False, True, True, False, False, False])
+        pid = self.planner.create({"start": self.START.isoformat(), "suggest": False})["plan"]["id"]
+        self.planner.save_session({"plan_id": pid, "recipe_id": cake["id"], "slots": []})
+        v = self.g.view(pid)
+        names = lambda v: sorted(x["en"] for x in v["lines"])                         # noqa: E731
+        self.assertEqual(names(v), ["Milk", "T butter", "Test rice"])                  # the recipe's first by default
+        self.assertEqual(len(v["choices"]), 1)
+        grp = v["choices"][0]["groups"]
+        self.assertEqual(([o["name_en"] for o in grp[0]["options"]], grp[0]["chosen"]), (["T butter", "T margarine", "T oil"], butter))
+        v = self.g.choose({"plan": pid, "recipe": cake["id"], "ingredient": oil})
+        self.assertEqual((names(v), v["choices"][0]["groups"][0]["chosen"]), (["Milk", "T oil", "Test rice"], oil))
+        self.assertEqual(self.line(v, "T oil")["amounts"], [{"amount": 1, "unit": "dl"}])
+        v = self.g.choose({"plan": pid, "recipe": cake["id"], "ingredient": marg})
+        self.assertEqual(names(v), ["Milk", "T margarine", "Test rice"])
+        self.assertEqual(self.store.db.query("SELECT count(*) AS n FROM grocery_choices")[0]["n"], 1)
+        self.assertEqual(self.g.more(pid)["choices"][0]["groups"][0]["chosen"], marg)     # the Add window shows it too
+        with self.assertRaisesRegex(ValueError, "no such option"):
+            self.g.choose({"plan": pid, "recipe": cake["id"], "ingredient": self.milk})
+        other = self.recipe("Muu")
+        with self.assertRaisesRegex(ValueError, "isn't on this week"):
+            self.g.choose({"plan": pid, "recipe": other, "ingredient": butter})
+
 
 class ShopTest(GroceryTest):
     """The list covers more than food: kinds of shop, items bought in several, and who they're for."""
     test_list_from_plan = test_regular_items = test_own_item_three_weeks_in_a_row = None
+    test_details_on_items = test_or_ingredients = None
 
     def setUp(self):
         super().setUp()

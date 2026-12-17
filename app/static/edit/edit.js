@@ -211,8 +211,13 @@
       }
       const unit = h("select", { "aria-label": L.both("unit"), onchange: (e) => { row.unit = e.target.value; touch(); } },
         V.units.map((u) => h("option", { value: u.key, selected: u.key === (row.unit || "") }, u.key === "" ? "–" : u.fi === u.en ? u.fi : both(u))));
-      return h("div", { class: "irow" },
-        picker(row),
+      // "or the line above" (butter or margarine): only under another ingredient line
+      const canOr = i > 0 && !items[i - 1].heading;
+      const alt = canOr && !!row.alt;
+      const orBtn = canOr ? h("button", { type: "button", class: "small orbtn" + (alt ? " on" : ""), "aria-pressed": String(alt),
+        title: L.both("or_line"), "aria-label": L.both("or_line"), onclick: () => { row.alt = !alt; touch(); drawItems(); } }, L.tt("or")) : null;
+      return h("div", { class: "irow" + (alt ? " alt" : "") },
+        h("div", { class: "pickcell" }, orBtn, picker(row)),
         h("div", { class: "amount" },
           bind(row, "amount", h("input", { type: "text", inputmode: "decimal", value: row.amount ?? "", "aria-label": L.both("amount"), placeholder: L.tt("amount") })),
           unit),
@@ -266,7 +271,8 @@
       if (empty) continue;
       if (!r.ingredient_id) throw new Error(L.main === "fi" ? `Rivi ${i + 1}: valitse ainesosa listasta / Line ${i + 1}: choose an ingredient from the list`
         : `Line ${i + 1}: choose an ingredient from the list / Rivi ${i + 1}: valitse ainesosa listasta`);
-      lines.push({ ingredient_id: r.ingredient_id, amount: num(r.amount), unit: r.unit || "", note_fi: r.note_fi || "", note_en: r.note_en || "" });
+      lines.push({ ingredient_id: r.ingredient_id, amount: num(r.amount), unit: r.unit || "", note_fi: r.note_fi || "", note_en: r.note_en || "",
+        alt: !!r.alt && i > 0 && !items[i - 1].heading });
     }
     return {
       id: recipeId,

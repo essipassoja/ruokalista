@@ -88,6 +88,23 @@ def _id(v, what: str) -> int:
         raise ValueError(f"{what}: virheellinen tunniste / invalid id") from None
 
 
+def or_groups(items: list[dict]) -> list[list[dict]]:
+    """A recipe's ingredient lines (not headings), each with the lines that can replace it: a line marked
+    alt joins the line above it ("butter" + "or margarine"). Most groups have one line."""
+    out: list[list[dict]] = []
+    after_line = False
+    for it in items:
+        if it["ingredient_id"] is None:              # a heading: what comes after it starts again
+            after_line = False
+            continue
+        if it.get("alt") and after_line:
+            out[-1].append(it)
+        else:
+            out.append([it])
+        after_line = True
+    return out
+
+
 def _names(fi: str, en: str, what_fi: str, what_en: str):
     if not fi and not en:
         raise ValueError(f"Anna {what_fi} ainakin toisella kielellä / Give the {what_en} in at least one language")
@@ -212,12 +229,12 @@ class Store:
         for k in ("reheats", "not_for_kids", "favourite", "special"):
             r[k] = bool(r[k])
         r["items"] = self.db.query(
-            "SELECT i.ingredient_id, i.amount, i.unit, i.note_fi, i.note_en, g.name_fi, g.name_en, "
+            "SELECT i.ingredient_id, i.amount, i.unit, i.note_fi, i.note_en, i.alt, g.name_fi, g.name_en, "
             "g.perishable, g.pantry FROM recipe_items i LEFT JOIN ingredients g ON g.id=i.ingredient_id "
             "WHERE i.recipe_id=? ORDER BY i.pos", (rec_id,))
         for it in r["items"]:
             it["heading"] = it["ingredient_id"] is None
-            it["perishable"], it["pantry"] = bool(it["perishable"]), bool(it["pantry"])
+            it["perishable"], it["pantry"], it["alt"] = bool(it["perishable"]), bool(it["pantry"]), bool(it["alt"])
         r["perishable"] = any(it["perishable"] for it in r["items"])
         r["steps"] = self.db.query("SELECT text_fi, text_en FROM recipe_steps WHERE recipe_id=? ORDER BY pos",
                                    (rec_id,))
@@ -276,13 +293,15 @@ class Store:
             note_fi, note_en = _text(it, "note_fi"), _text(it, "note_en")
             if it.get("heading"):
                 if note_fi or note_en:
-                    items.append((None, None, "", note_fi, note_en))
+                    items.append((None, None, "", note_fi, note_en, 0))
                 continue
             if not it.get("ingredient_id"):
                 raise ValueError(f"Rivi {n}: valitse ainesosa / Line {n}: choose an ingredient")
             amount = _number(it, "amount", 0, 100000, optional=True)
+            # "or the line above" only when there is an ingredient line above it
+            alt = _bool(it, "alt") if items and items[-1][0] is not None else 0
             items.append((_id(it["ingredient_id"], f"line {n}"), amount,
-                          _choice(it, "unit", vocab.UNITS, ""), note_fi, note_en))
+                          _choice(it, "unit", vocab.UNITS, ""), note_fi, note_en, alt))
         steps = []
         for st in steps_in:
             if not isinstance(st, dict):
@@ -325,8 +344,8 @@ class Store:
                     raise ValueError("Reseptiä ei löydy / Recipe not found")
                 c.execute("DELETE FROM recipe_items WHERE recipe_id=?", (rec_id,))
                 c.execute("DELETE FROM recipe_steps WHERE recipe_id=?", (rec_id,))
-            c.executemany("INSERT INTO recipe_items(recipe_id, pos, ingredient_id, amount, unit, note_fi, note_en) "
-                          "VALUES(?,?,?,?,?,?,?)", [(rec_id, n, *it) for n, it in enumerate(items)])
+            c.executemany("INSERT INTO recipe_items(recipe_id, pos, ingredient_id, amount, unit, note_fi, note_en, alt) "
+                          "VALUES(?,?,?,?,?,?,?,?)", [(rec_id, n, *it) for n, it in enumerate(items)])
             c.executemany("INSERT INTO recipe_steps(recipe_id, pos, text_fi, text_en) VALUES(?,?,?,?)",
                           [(rec_id, n, *st) for n, st in enumerate(steps)])
             c.execute("DELETE FROM recipe_holidays WHERE recipe_id=?", (rec_id,))

@@ -7,7 +7,8 @@ gets learned along the way. The design and the rules behind it are in [PLAN.md](
 
 - **Recipes**: add, edit, search and browse; name, description, ingredients and steps in both languages;
   category (food / breakfast / baked goods / drink / preserving), weekday or weekend food, season, main ingredient, how long
-  leftovers keep, whether it reheats well, "not for kids", favourites
+  leftovers keep, whether it reheats well, "not for kids", favourites. An ingredient line can be marked **or** the
+  line above it (butter *or* margarine): the grocery list asks which one to buy.
 - **Ingredient dictionary**: every ingredient once, in both languages, with its store section, the unit we
   buy it in, "spoils easily" and "always at home". A recipe counts as perishable when any of its ingredients does.
   A new database starts with about a hundred common ingredients.
@@ -46,13 +47,15 @@ gets learned along the way. The design and the rules behind it are in [PLAN.md](
   **extra run** list (fresh food for the end of the week), grouped by store section in the order we walk through
   Prisma Kempele: arrange the sections once by dragging them on the list. Staples that are always at home are on a
   separate "check you have these" list. Ticked items are hidden (*Show ticked* in the list's box shows them, *Hide ticked* hides them again). **Add** has everything
-  for adding: the same two-language search with amount and shop (a new item can be saved in the ingredient list),
-  regular items and editing them, what we usually buy about now, and everyday things by shop. Both of us can tick items at the same time (the list refreshes every few seconds);
+  for adding: the same two-language search with amount, shop and **details** ("AA" batteries, shown on the line;
+  a new item can be saved in the ingredient list), regular items (with details too) and editing them, what we usually buy about now, and everyday things by shop. Both of us can tick items at the same time (the list refreshes every few seconds);
   changing a dish (*Undo confirm*, change, confirm again) updates the list and keeps the ticks, and a line that grows shows up again.
   **More than food**: kinds of shop (grocery store, butcher, pharmacy, clothes shop, hardware store; set in
   Settings), each dictionary item bought in one or more of them, and the list grouped by shop with chips to show one
   at a time; a line can move to another shop that sells it. Everyday non-food items (diapers, shampoo, detergents,
   socks…) are in the dictionary from the start. Items can ask **who they're for** (one or more family members).
+  **Which one to buy?**: when a week's recipes give a choice (butter or margarine), only the chosen one goes on
+  the list (the recipe's first until chosen); chosen in *What else?* and changed later at the top of the list.
   **What else?**, the same window when a week is confirmed: regular items (milk, coffee… with how often they're bought, due ones
   ticked), what we **usually buy about now** (the interval learnt from earlier lists, ticked when it's time),
   a search for anything, and everyday things by shop. An own item added three weeks in a row is offered as a
@@ -184,7 +187,7 @@ All JSON. Changes are `POST` with `Content-Type: application/json`.
 | `GET /api/vocab` | categories, day types, seasons, main ingredients, store sections and units, in both languages |
 | `GET /api/recipes` | all recipes, short form |
 | `GET /api/recipe?id=N` | one recipe with ingredients and steps |
-| `POST /api/recipes/save` | add (no `id`) or replace a recipe |
+| `POST /api/recipes/save` | add (no `id`) or replace a recipe; an ingredient line with `"alt": true` can replace the line above it |
 | `POST /api/recipes/favourite` | `{"id": N, "favourite": true}` |
 | `POST /api/recipes/delete` | `{"id": N}`; its photos are deleted too |
 | `POST /api/recipes/import` | `{"url"}`: a draft recipe from a web page, not saved |
@@ -218,7 +221,7 @@ All JSON. Changes are `POST` with `Content-Type: application/json`.
 | `POST /api/plan/carry` | `{"id", "sessions": [ids]}`: last week's uncooked dishes (`carry_options` in the plan) onto this week; `create` takes them as `"carry"` |
 | `POST /api/plan/session/extend` | `{"id"}`: +1 day, the dish also covers the next day's lunch and dinner (that dinner must be free) |
 | `GET /api/groceries?plan=N` | a plan's grocery list (default: the confirmed week we're shopping for; the next one once everything is ticked) |
-| `POST /api/groceries/add` | `{"plan", "ingredient_id" \| "text_fi"/"text_en", "amount"?, "unit"?, "list": "main" \| "extra", "shop"?, "for"?: [member ids]}` |
+| `POST /api/groceries/add` | `{"plan", "ingredient_id" \| "text_fi"/"text_en", "amount"?, "unit"?, "list": "main" \| "extra", "shop"?, "for"?: [member ids], "note"?: "AA"}` |
 | `POST /api/groceries/remove`, `…/link` | an own item: `{"id"}`, `{"id", "ingredient_id"}` |
 | `POST /api/groceries/week/add`, `…/remove` | `{"start"}`: a week to collect things for before it has a plan (`start` is `new_week` from `GET /api/groceries`, which lists them in `weeks`); only an empty one can be removed |
 | `POST /api/groceries/next/add` | an item for an added week: as in `add`, with `week` (its first day) instead of `plan` and `list` |
@@ -229,10 +232,11 @@ All JSON. Changes are `POST` with `Content-Type: application/json`.
 | `GET /api/groceries/regulars?plan=N` | regular items, which are due, which are on that list |
 | `POST /api/groceries/regulars/set` | `{"plan", "ids": [...]}`: exactly these regular items on the list |
 | `GET /api/groceries/more?plan=N` | the Add window (`plan=2026-12-19` for an added week): regular items, what we usually buy about now, the family and shops |
-| `POST /api/groceries/more` | `{"plan", "regulars": [ids], "items": [{"ingredient_id" \| "text_fi"/"text_en", "for": [member ids], "amount"?, "unit"?, "shop"?}]}` |
+| `POST /api/groceries/more` | `{"plan", "regulars": [ids], "items": [{"ingredient_id" \| "text_fi"/"text_en", "for": [member ids], "amount"?, "unit"?, "shop"?, "note"?}]}` |
 | `POST /api/groceries/shop` | `{"plan", "key", "shop"}`: a line to another of its shops |
+| `POST /api/groceries/choose` | `{"plan", "recipe", "ingredient"}`: which option of a recipe's "or" group goes on the list (`choices` in `GET /api/groceries` and `…/more`) |
 | `GET /api/shops` | the shops and the family members |
-| `GET /api/regulars`, `POST /api/regulars/save`, `…/delete` | regular items: `{"id"?, "ingredient_id" \| "text_fi"/"text_en", "amount", "unit", "every": "week" \| "2weeks" \| "month" \| "ask"}` |
+| `GET /api/regulars`, `POST /api/regulars/save`, `…/delete` | regular items: `{"id"?, "ingredient_id" \| "text_fi"/"text_en", "amount", "unit", "every": "week" \| "2weeks" \| "month" \| "ask", "note"?}` |
 | `GET /api/export?what=all` | all data and photos as a zip; `what=share` leaves out everything about the family, `&photos=0` the photos |
 | `GET /api/timers` | running timers (and finished ones not yet closed), with the server's clock `now` |
 | `POST /api/timers/start` | `{"seconds", "name_fi", "name_en", "recipe_id"?, "click"?}`: `click` is opened from the notification |
