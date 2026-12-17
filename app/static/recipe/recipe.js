@@ -138,22 +138,45 @@
   function renderItems(ul) {
     const f = factor(), scaled = Math.abs(f - 1) > 1e-9;
     if (!R.items.length) { ul.replaceChildren(h("li", { class: "muted" }, L.t("no_items"))); return; }
-    ul.replaceChildren(...R.items.map((it, i) => {
+    const amountOf = (it) => [amountText(it.amount == null ? null : it.amount * f, scaled), it.unit ? unitText(V, it.unit) : ""].filter(Boolean).join(" ");
+    // an ingredient and the lines that can replace it are one line: "Piimä tai Viili" (one tick box, the first line's)
+    const rows = [];
+    R.items.forEach((it, i) => {
+      const prev = rows[rows.length - 1];
+      if (it.alt && prev && !prev.heading) prev.alts.push(it); else rows.push({ ...it, i, alts: [] });
+    });
+    const OR = "\u0001";                       // marks "tai" / "or" in the text, drawn smaller
+    const orMarked = (s) => {
+      const frag = document.createDocumentFragment();
+      s.split(OR).forEach((p, k) => frag.append(k % 2 ? h("span", { class: "or" }, p) : p));
+      return frag;
+    };
+    ul.replaceChildren(...rows.map((it) => {
       if (it.heading) return h("li", { class: "heading" }, h("h3", {}, L.bi(it.note_fi, it.note_en)));
+      const i = it.i;
       const done = ticks.items.includes(i);
       const box = h("input", { type: "checkbox", checked: done, onchange: () => {
         ticks.items = box.checked ? [...ticks.items, i] : ticks.items.filter((x) => x !== i);
         saveTicks(); renderItems($("items")); renderItems($("cookItems"));
       } });
-      const amt = [amountText(it.amount == null ? null : it.amount * f, scaled), it.unit ? unitText(V, it.unit) : ""].filter(Boolean).join(" ");
-      return h("li", { class: "item" + (done ? " done" : "") + (it.alt ? " alt" : "") },
+      const amt = amountOf(it);
+      // the options' own amounts only when they differ: "Vaniljauute tai 2 tl vaniljasokeri"
+      const names = (lang, word) => [it, ...it.alts].map((x, k) => {
+        const name = (lang === "fi" ? x.name_fi || x.name_en : x.name_en || x.name_fi) || "";
+        const own = k && amountOf(x) !== amt ? amountOf(x) + " " : "";
+        return (k ? ` ${OR}${word}${OR} ` : "") + own + name;
+      }).join("");
+      const notes = (lang) => [it, ...it.alts].map((x, k) => {
+        const n = lang === "fi" ? x.note_fi : x.note_en;
+        return n && k ? `${lang === "fi" ? x.name_fi : x.name_en || x.name_fi}: ${n}` : n;
+      }).filter(Boolean).join(" · ");
+      return h("li", { class: "item" + (done ? " done" : "") + (it.alts.length ? " options" : "") },
         h("label", {}, box,
           h("span", { class: "amt" }, amt),
           h("span", { class: "what" },
-            it.alt ? h("span", { class: "or" }, L.t("or", { inline: true })) : null,
-            L.bi(it.name_fi, it.name_en),
-            it.note_fi || it.note_en ? L.bi(it.note_fi, it.note_en, { cls: "note" }) : null),
-          it.perishable ? h("span", { class: "fresh", title: L.both("perishable") }, "⏳") : null));
+            L.bi(names("fi", "tai"), names("en", "or"), { hl: orMarked }),
+            notes("fi") || notes("en") ? L.bi(notes("fi"), notes("en"), { cls: "note" }) : null),
+          [it, ...it.alts].some((x) => x.perishable) ? h("span", { class: "fresh", title: L.both("perishable") }, "⏳") : null));
     }));
   }
 

@@ -367,6 +367,8 @@ const T = {
   to_dictionary: ["Tallenna ainesosaluetteloon", "Save to the ingredient list"],
   item_note: ["Lisätieto, esim. AA", "Details, e.g. AA"],
   choose_options: ["Kumpi ostetaan?", "Which one to buy?"],
+  choose_options_ok: ["Valmis", "Done"],
+  choose_options_later: ["Valinnan voi vaihtaa ostoslistalla.", "You can change it on the grocery list."],
   choose_options_hint: ["Reseptissä on vaihtoehtoja. Listalle tulee vain valittu.", "The recipe gives a choice. Only the chosen one goes on the list."],
   regulars_next_hint: ["Erääntyneet tarjotaan joka tapauksessa, kun viikon ruokalista vahvistetaan.", "The ones that are due are offered anyway when the week's menu is confirmed."],
   make_regular_q: ["Lisätty kolmena viikkona peräkkäin. Tehdäänkö siitä vakiotuote?", "Added three weeks in a row. Make it a regular item?"],

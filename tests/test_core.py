@@ -1457,6 +1457,9 @@ class GroceryTest(PlannerTest):
             {"ingredient_id": self.milk, "amount": 1, "unit": "dl", "alt": True},    # after a heading: not an "or"
             {"ingredient_id": self.rice, "amount": 1, "unit": "dl"}]})
         self.assertEqual([it["alt"] for it in cake["items"]], [False, True, True, False, False, False])
+        plain = self.recipe("Muu pata")
+        listed = {r["id"]: r["has_options"] for r in self.store.recipes()}          # the planner asks about these
+        self.assertEqual((listed[cake["id"]], listed[plain]), (True, False))
         pid = self.planner.create({"start": self.START.isoformat(), "suggest": False})["plan"]["id"]
         self.planner.save_session({"plan_id": pid, "recipe_id": cake["id"], "slots": []})
         v = self.g.view(pid)

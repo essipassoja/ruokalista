@@ -340,8 +340,10 @@ on a Sunday.
 Recipes often say "butter or margarine". In the recipe an ingredient line can be marked **or the line above**; a
 line and the or-lines under it are one group (a heading ends a group).
 - Only one of a group goes on the list: the recipe's first line, until another is chosen.
-- The choice is made for each week's list, per recipe: first in **What else?** when the week is confirmed
-  ("Which one to buy?"), and later in a folded box at the top of the list. A tap saves it.
+- The recipe shows a group as one line: "Voi TAI Margariini", with an option's own amount only when it differs.
+- The choice is made for each week's list, per recipe: when the recipe is picked by hand in the planner ("Which
+  one to buy?"); for dishes the planner suggested, in **What else?** when the week is confirmed; later in a folded
+  box at the top of the list. A tap saves it.
 - The same ingredient elsewhere in the recipe, outside the group, is still bought (the topping's butter).
 - Our recipes used to say this in the note ("tai margariinia"); those became or-lines once (December 2026). Options
   that aren't something to buy instead (water, "frozen or fresh") stay notes.

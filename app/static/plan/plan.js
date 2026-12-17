@@ -549,6 +549,33 @@
     showOffline(main);
   }
 
+  // ---------------- which one to buy ----------------
+  /** A recipe picked by hand that gives a choice (butter or margarine): which one goes on the grocery list?
+   *  Each tap is saved at once; closing without choosing keeps the recipe's first. Suggested dishes are
+   *  asked about in "What else?" when the week is confirmed. */
+  async function askOptions(recipeId) {
+    if (!R[recipeId]?.has_options || !D?.plan) return;
+    const mine = (v) => v.choices.filter((c) => c.recipe_id === recipeId);
+    let choices;
+    try { choices = mine(await api.get("/api/groceries?plan=" + D.plan.id)); } catch (e) { toast(e.message, true); return; }
+    if (!choices.length) return;
+    return new Promise((resolve) => {
+      const box = h("div");
+      const draw = () => box.replaceChildren(choicesView(V, choices, D.plan.id, (v) => { choices = mine(v); draw(); }));
+      draw();
+      const dlg = h("dialog", {},
+        h("form", { method: "dialog" },
+          h("h2", {}, L.t("choose_options")),
+          h("p", { class: "hint" }, L.t("choose_options_hint")),
+          box,
+          h("p", { class: "hint" }, L.t("choose_options_later")),
+          h("div", { class: "actions" }, h("button", { type: "submit", class: "primary" }, L.t("choose_options_ok", { inline: true })))));
+      dlg.addEventListener("close", () => { dlg.remove(); resolve(); });
+      document.body.append(dlg);
+      dlg.showModal();
+    });
+  }
+
   // ---------------- changing sessions ----------------
   function saveSession(s, change) {
     return call("/api/plan/session/save", {
@@ -563,7 +590,9 @@
     const id = await pickRecipe({ categories: [s.recipe.category], session: s.id, date: first?.date, meal: first?.meal,
       filter: s.side_of ? isSide : notSide });
     if (!id || id === s.recipe_id) return;
-    if (await saveSession(s, { recipe_id: id, scale: null, ask_side: !s.side_of }) && !s.side_of) askSide(s.id);
+    if (!await saveSession(s, { recipe_id: id, scale: null, ask_side: !s.side_of })) return;
+    await askOptions(id);
+    if (!s.side_of) askSide(s.id);
   }
 
   /** Right after a main that needs a side is chosen by hand: which side dish? Chosen from the side
@@ -578,8 +607,8 @@
       cancelLabel: had ? h("span", {}, L.t("keep", { inline: true }), ": ", recipeName(had.recipe, { inline: true })) : L.t("later", { inline: true }),
       suggestLabel: L.t("suggest_side", { inline: true }) });
     if (id === "suggest") call(had ? "/api/plan/session/swap" : "/api/plan/session/side", { id: had ? had.id : main.id });
-    else if (id && had) { if (id !== had.recipe_id) saveSession(had, { recipe_id: id, scale: null }); }
-    else if (id) call("/api/plan/session/save", { plan_id: D.plan.id, recipe_id: id, side_of: main.id, slots: [] });
+    else if (id && had) { if (id !== had.recipe_id && await saveSession(had, { recipe_id: id, scale: null })) askOptions(id); }
+    else if (id && await call("/api/plan/session/save", { plan_id: D.plan.id, recipe_id: id, side_of: main.id, slots: [] })) askOptions(id);
   }
   /** The main just added for a meal, to ask for its side. */
   const mainAt = (recipeId, slot) => D.plan.sessions.find((x) => !x.side_of && x.recipe_id === recipeId &&
@@ -589,7 +618,7 @@
   async function chooseSide(main) {
     const first = main.slots[0];
     const id = await pickRecipe({ categories: ["food"], session: main.id, date: first?.date, meal: first?.meal, filter: isSide });
-    if (id) call("/api/plan/session/save", { plan_id: D.plan.id, recipe_id: id, side_of: main.id, slots: [] });
+    if (id && await call("/api/plan/session/save", { plan_id: D.plan.id, recipe_id: id, side_of: main.id, slots: [] })) askOptions(id);
   }
 
   /** One more side dish for a main, chosen or suggested. */
@@ -601,7 +630,7 @@
       title: h("span", {}, L.t("add_side"), h("small", { class: "muted" }, " · ", recipeName(main.recipe, { inline: true }))),
       suggestLabel: L.t("suggest_side", { inline: true }) });
     if (id === "suggest") call("/api/plan/session/side", { id: main.id });
-    else if (id) call("/api/plan/session/save", { plan_id: D.plan.id, recipe_id: id, side_of: main.id, slots: [] });
+    else if (id && await call("/api/plan/session/save", { plan_id: D.plan.id, recipe_id: id, side_of: main.id, slots: [] })) askOptions(id);
   }
 
   /** A lunch of leftovers gets its own dish instead. */
@@ -611,6 +640,7 @@
     const rest = s.slots.filter((x) => !(x.date === slot.date && x.meal === slot.meal));
     if (await saveSession(s, { slots: rest }) &&
         await call("/api/plan/session/save", { plan_id: D.plan.id, recipe_id: id, slots: [{ date: slot.date, meal: slot.meal }], ask_side: true })) {
+      await askOptions(id);
       const main = mainAt(id, slot);
       if (main) askSide(main.id);
     }
@@ -621,6 +651,7 @@
     const id = await pickRecipe({ categories: cats, date: slot.date, meal: slot.meal, filter: notSide });
     if (!id) return;
     if (await call("/api/plan/session/save", { plan_id: D.plan.id, recipe_id: id, slots: [{ date: slot.date, meal: slot.meal }], ask_side: true })) {
+      await askOptions(id);
       const main = mainAt(id, slot);
       if (main) askSide(main.id);
     }
@@ -628,7 +659,8 @@
 
   async function addExtra(kind) {
     const res = await pickRecipe({ categories: [kind], withDay: true });
-    if (res) call("/api/plan/session/save", { plan_id: D.plan.id, recipe_id: res.id ?? res, cook_date: res.day || null, slots: [] });
+    const id = res && (res.id ?? res);
+    if (id && await call("/api/plan/session/save", { plan_id: D.plan.id, recipe_id: id, cook_date: res.day || null, slots: [] })) askOptions(id);
   }
 
   /** Recipe picker. Resolves with a recipe id (or {id, day} when withDay), or null. */
@@ -756,6 +788,7 @@
       btn.disabled = false;
       if (ok) {
         dlg.close();
+        if (recipeId !== s.recipe_id) await askOptions(recipeId);
         if (changed) askSide(s.id);
       }
     });
