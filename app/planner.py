@@ -935,36 +935,45 @@ class Planner:
             self._tidy_sides(plan_id, add_for=[sid])     # the new main may need a side, or not
         return self.view(plan_id)
 
-    def move_meal(self, body: dict) -> dict:
-        """The food of a meal swaps places with the meal before or after it (dir -1 / +1): the dinner's dish cooked
-        for lunch instead, and the lunch's leftovers eaten at dinner. A dish on both meals stays as it is. A dish
-        cooked on the meal it leaves is cooked on its new first meal; moved dishes are locked, so suggesting again
-        keeps them. Side dishes follow their main."""
+    def move_cooking(self, body: dict) -> dict:
+        """A dish cooked one meal earlier or later (dir -1 / +1; lunches and dinners in order, across days). Its
+        leftovers stay where they are: moved later, the meal it leaves is left empty to fill by hand, and leftovers
+        before the new cooking meal go; moved earlier, the meal it was cooked on gets its leftovers. Another dish's
+        leftovers on the new meal leave it (extra leftovers we sort out ourselves); a meal where another dish is
+        cooked can't be taken. The dish is locked, so suggesting again keeps it; its sides follow."""
         if not isinstance(body, dict):
             raise ValueError("Virheellinen / Invalid")
-        p = self.draft(body.get("plan_id"))
+        sid = _id(body.get("id"), "id")
+        rows = self.db.query("SELECT plan_id FROM sessions WHERE id=?", (sid,))
+        if not rows:
+            raise ValueError("Ateriaa ei löydy / Session not found")
+        p = self.draft(rows[0]["plan_id"])
         ctx = self._context(p)
+        x = next(s for s in ctx["sessions"] if s["id"] == sid)
         order = [sl for sl in self.slots_of(ctx["frame"]) if sl[1] != "breakfast"]
-        here = (body.get("date"), body.get("meal"))
-        if here not in order:
-            raise ValueError("Ateria ei ole tällä jaksolla / A meal outside this period")
+        if x["side_of"] or not x["slots"] or x["slots"][0] not in order:
+            raise ValueError("Vain lounaan tai päivällisen ruoan voi siirtää / Only a lunch or dinner dish can be moved")
         if body.get("dir") not in (-1, 1):
             raise ValueError("dir: -1 | 1")
-        i = order.index(here) + body["dir"]
+        first = x["slots"][0]
+        i = order.index(first) + body["dir"]
         if not 0 <= i < len(order):
             raise ValueError("Jakson ensimmäinen tai viimeinen ateria / The first or last meal of the period")
-        there = order[i]
-        swap = {here: there, there: here}
+        new = order[i]
+        key = lambda s: (s[0], MEALS.index(s[1]))                         # noqa: E731
+        others = [y for y in ctx["sessions"] if y["id"] != sid and not y["side_of"] and y["slots"]]
+        if any(y["slots"][0] == new for y in others):
+            raise ValueError("Sillä aterialla tehdään jo toista ruokaa / Another dish is cooked on that meal")
+        slots = [new] + [s for s in x["slots"] if key(s) > key(new)]
+        cook = x["cook_date"]
+        if cook is None or cook == first[0] or cook > new[0]:
+            cook = new[0]                            # cooked on its new meal, unless made days ahead
         with self.db.tx() as c:
-            for x in ctx["sessions"]:
-                if x["side_of"] or (here in x["slots"]) == (there in x["slots"]):
-                    continue                     # not on either meal, or on both
-                slots = sorted((swap.get(sl, sl) for sl in x["slots"]), key=lambda s: (s[0], MEALS.index(s[1])))
-                cook = x["cook_date"]
-                if cook is None or cook == x["slots"][0][0] or cook > slots[0][0]:
-                    cook = slots[0][0]           # cooked on its (new) first meal, unless made ahead
-                c.execute("UPDATE sessions SET cook_date=?, locked=1 WHERE id=?", (cook, x["id"]))
-                _set_slots(c, x["id"], slots)
+            c.execute("UPDATE sessions SET cook_date=?, locked=1 WHERE id=?", (cook, sid))
+            _set_slots(c, sid, slots)
+            for y in others:
+                if new in y["slots"]:                # their leftovers aren't eaten on that meal any more
+                    _set_slots(c, y["id"], [s for s in y["slots"] if s != new])
         self._tidy_sides(p["id"])
         return self.view(p["id"])
 
