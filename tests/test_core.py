@@ -839,6 +839,49 @@ class LastWeekTest(PlannerTest):
         self.assertEqual(d["days"][0]["date"], "2027-01-20")
 
 
+class MoveMealTest(PlannerTest):
+    """Arrows on a meal: its food swaps places with the meal before or after it."""
+    test_frame = test_attendance_defaults = test_suggest_follows_the_rules = None
+    test_scale_kids_and_warnings = test_extra_run_and_swap_and_lock = test_people_and_day_type = test_history = None
+    test_confirmed_week_is_locked = None
+
+    def test_swap_with_the_meal_before_and_after(self):
+        soup, stew, rice = self.recipe("Keitto"), self.recipe("Pata", dish="needs_side"), self.recipe("Riisi", dish="side")
+        pid = self.planner.create({"start": self.START.isoformat(), "suggest": False})["plan"]["id"]
+        sl = lambda *xs: [{"date": d, "meal": m} for d, m in xs]                # noqa: E731
+        self.planner.save_session({"plan_id": pid, "recipe_id": soup, "locked": False,
+                                   "slots": sl(("2027-01-18", "dinner"), ("2027-01-19", "lunch"))})
+        self.planner.save_session({"plan_id": pid, "recipe_id": stew, "locked": False, "ask_side": True,
+                                   "slots": sl(("2027-01-19", "dinner"), ("2027-01-20", "lunch"))})
+        stew_id = next(x["id"] for x in self.planner.view(pid)["plan"]["sessions"] if x["recipe_id"] == stew)
+        self.planner.save_session({"plan_id": pid, "recipe_id": rice, "side_of": stew_id, "slots": []})
+
+        def of(v, rid):
+            x = next(x for x in v["plan"]["sessions"] if x["recipe_id"] == rid)
+            return [(s["date"], s["meal"]) for s in x["slots"]], x["cook_date"], x["locked"]
+        # the stew cooked for Tuesday's lunch instead: the soup's leftovers go to Tuesday's dinner
+        v = self.planner.move_meal({"plan_id": pid, "date": "2027-01-19", "meal": "dinner", "dir": -1})
+        self.assertEqual(of(v, stew), ([("2027-01-19", "lunch"), ("2027-01-20", "lunch")], "2027-01-19", True))
+        self.assertEqual(of(v, soup)[0], [("2027-01-18", "dinner"), ("2027-01-19", "dinner")])
+        self.assertEqual(of(v, rice)[0], of(v, stew)[0])                    # the side follows its main
+        # and back again
+        v = self.planner.move_meal({"plan_id": pid, "date": "2027-01-19", "meal": "lunch", "dir": 1})
+        self.assertEqual(of(v, stew)[0], [("2027-01-19", "dinner"), ("2027-01-20", "lunch")])
+        self.assertEqual(of(v, soup)[0], [("2027-01-18", "dinner"), ("2027-01-19", "lunch")])
+        # onto an empty meal: the soup a day later, cooked then
+        v = self.planner.move_meal({"plan_id": pid, "date": "2027-01-18", "meal": "dinner", "dir": -1})
+        self.assertEqual(of(v, soup)[:2], ([("2027-01-18", "lunch"), ("2027-01-19", "lunch")], "2027-01-18"))
+        with self.assertRaisesRegex(ValueError, "first or last"):
+            self.planner.move_meal({"plan_id": pid, "date": "2027-01-16", "meal": "dinner", "dir": -1})
+        with self.assertRaises(ValueError):
+            self.planner.move_meal({"plan_id": pid, "date": "2027-01-18", "meal": "dinner", "dir": 2})
+        with self.assertRaisesRegex(ValueError, "outside"):
+            self.planner.move_meal({"plan_id": pid, "date": "2027-03-01", "meal": "dinner", "dir": 1})
+        self.planner.set_status({"id": pid, "confirmed": True})
+        with self.assertRaisesRegex(ValueError, "confirmed"):
+            self.planner.move_meal({"plan_id": pid, "date": "2027-01-19", "meal": "lunch", "dir": 1})
+
+
 class HolidayFoodTest(PlannerTest):
     """Christmas 2026: 24.–26.12. is Thursday to Saturday, in the period that starts on Saturday 19.12."""
     XMAS = date(2026, 12, 19)

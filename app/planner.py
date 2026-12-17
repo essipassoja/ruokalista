@@ -935,6 +935,39 @@ class Planner:
             self._tidy_sides(plan_id, add_for=[sid])     # the new main may need a side, or not
         return self.view(plan_id)
 
+    def move_meal(self, body: dict) -> dict:
+        """The food of a meal swaps places with the meal before or after it (dir -1 / +1): the dinner's dish cooked
+        for lunch instead, and the lunch's leftovers eaten at dinner. A dish on both meals stays as it is. A dish
+        cooked on the meal it leaves is cooked on its new first meal; moved dishes are locked, so suggesting again
+        keeps them. Side dishes follow their main."""
+        if not isinstance(body, dict):
+            raise ValueError("Virheellinen / Invalid")
+        p = self.draft(body.get("plan_id"))
+        ctx = self._context(p)
+        order = [sl for sl in self.slots_of(ctx["frame"]) if sl[1] != "breakfast"]
+        here = (body.get("date"), body.get("meal"))
+        if here not in order:
+            raise ValueError("Ateria ei ole tällä jaksolla / A meal outside this period")
+        if body.get("dir") not in (-1, 1):
+            raise ValueError("dir: -1 | 1")
+        i = order.index(here) + body["dir"]
+        if not 0 <= i < len(order):
+            raise ValueError("Jakson ensimmäinen tai viimeinen ateria / The first or last meal of the period")
+        there = order[i]
+        swap = {here: there, there: here}
+        with self.db.tx() as c:
+            for x in ctx["sessions"]:
+                if x["side_of"] or (here in x["slots"]) == (there in x["slots"]):
+                    continue                     # not on either meal, or on both
+                slots = sorted((swap.get(sl, sl) for sl in x["slots"]), key=lambda s: (s[0], MEALS.index(s[1])))
+                cook = x["cook_date"]
+                if cook is None or cook == x["slots"][0][0] or cook > slots[0][0]:
+                    cook = slots[0][0]           # cooked on its (new) first meal, unless made ahead
+                c.execute("UPDATE sessions SET cook_date=?, locked=1 WHERE id=?", (cook, x["id"]))
+                _set_slots(c, x["id"], slots)
+        self._tidy_sides(p["id"])
+        return self.view(p["id"])
+
     def candidates(self, q: dict) -> dict:
         """Recipes for the picker, each with what it would break if chosen for that meal."""
         p = self._plan(q.get("plan"))
