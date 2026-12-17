@@ -209,11 +209,13 @@ class Store:
             "(SELECT '/photos/' || f.file FROM photos f WHERE f.recipe_id=r.id AND f.cover) AS cover, "
             "EXISTS(SELECT 1 FROM recipe_items i JOIN ingredients g ON g.id=i.ingredient_id "
             "       WHERE i.recipe_id=r.id AND g.perishable) AS perishable, "
+            # butter or margarine: the planner asks which one to buy
+            "EXISTS(SELECT 1 FROM recipe_items i WHERE i.recipe_id=r.id AND i.alt) AS has_options, "
             "(SELECT group_concat(g.name_fi || '|' || g.name_en, '|') FROM recipe_items i "
             "  JOIN ingredients g ON g.id=i.ingredient_id WHERE i.recipe_id=r.id) AS ingredient_names "
             "FROM recipes r ORDER BY CASE WHEN r.name_fi='' THEN r.name_en ELSE r.name_fi END COLLATE NOCASE")
         for r in rows:
-            for k in ("not_for_kids", "favourite", "perishable", "reheats", "special"):
+            for k in ("not_for_kids", "favourite", "perishable", "reheats", "special", "has_options"):
                 r[k] = bool(r[k])
             # for searching recipes by what's in them ("lohi" finds the salmon soup)
             r["ingredient_names"] = [n for n in (r["ingredient_names"] or "").split("|") if n]

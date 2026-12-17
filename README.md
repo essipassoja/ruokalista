@@ -8,7 +8,8 @@ gets learned along the way. The design and the rules behind it are in [PLAN.md](
 - **Recipes**: add, edit, search and browse; name, description, ingredients and steps in both languages;
   category (food / breakfast / baked goods / drink / preserving), weekday or weekend food, season, main ingredient, how long
   leftovers keep, whether it reheats well, "not for kids", favourites. An ingredient line can be marked **or** the
-  line above it (butter *or* margarine): the grocery list asks which one to buy.
+  line above it (butter *or* margarine): the recipe shows them on one line ("Voi TAI Margariini"), and picking
+  the recipe in the planner asks which one to buy.
 - **Ingredient dictionary**: every ingredient once, in both languages, with its store section, the unit we
   buy it in, "spoils easily" and "always at home". A recipe counts as perishable when any of its ingredients does.
   A new database starts with about a hundred common ingredients.
@@ -55,7 +56,8 @@ gets learned along the way. The design and the rules behind it are in [PLAN.md](
   at a time; a line can move to another shop that sells it. Everyday non-food items (diapers, shampoo, detergents,
   socks…) are in the dictionary from the start. Items can ask **who they're for** (one or more family members).
   **Which one to buy?**: when a week's recipes give a choice (butter or margarine), only the chosen one goes on
-  the list (the recipe's first until chosen); chosen in *What else?* and changed later at the top of the list.
+  the list (the recipe's first until chosen); asked when the recipe is picked in the planner, for suggested dishes in
+  *What else?*, and changed later at the top of the list.
   **What else?**, the same window when a week is confirmed: regular items (milk, coffee… with how often they're bought, due ones
   ticked), what we **usually buy about now** (the interval learnt from earlier lists, ticked when it's time),
   a search for anything, and everyday things by shop. An own item added three weeks in a row is offered as a
